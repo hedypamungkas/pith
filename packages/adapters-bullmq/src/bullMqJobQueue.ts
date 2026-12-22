@@ -6,6 +6,7 @@ import type {
   CrawlPageJobData,
   ExtractJobData,
   ExtractResult,
+  SessionCipher,
 } from "@use-pith/core";
 import {
   SCRAPE_QUEUE,
@@ -21,6 +22,13 @@ import {
   normalizeBlockingConnection,
   type QueueConnection,
 } from "./connection.js";
+import { sealSession, type Sealed } from "./sessionSealing.js";
+
+/** Job payloads as stored in Redis, with any session encrypted. */
+export type ScrapeWireData = Omit<ScrapeJobData, "options"> & {
+  options: Sealed<ScrapeJobData["options"]>;
+};
+export type CrawlPageWireData = Sealed<CrawlPageJobData>;
 
 /**
  * Default bound on how long an `addX` waits for a worker to finish a job.
@@ -49,6 +57,9 @@ export interface BullMqJobQueueOptions {
    *  `runWorkers(...)` so producer + workers share a keyspace; a unique prefix
    *  per deployment isolates queues on a shared Redis. */
   prefix?: string;
+  /** Encrypts `storageState` in job data. Required for authenticated scrapes and
+   *  crawls; give `runWorkers` a cipher with the same keys. */
+  sessionCipher?: SessionCipher;
 }
 
 /**
@@ -69,8 +80,9 @@ export interface BullMqJobQueueOptions {
 export class BullMqJobQueue implements JobQueue {
   readonly concurrency?: number;
   private readonly waitTimeoutMs: number;
-  private readonly scrapeQueue: Queue<ScrapeJobData, ScrapeUrlResult>;
-  private readonly crawlQueue: Queue<CrawlPageJobData, CrawlPageJobData[]>;
+  private readonly sessionCipher?: SessionCipher;
+  private readonly scrapeQueue: Queue<ScrapeWireData, ScrapeUrlResult>;
+  private readonly crawlQueue: Queue<CrawlPageWireData, CrawlPageJobData[]>;
   private readonly extractQueue: Queue<ExtractJobData, ExtractResult>;
   private readonly scrapeEvents: QueueEvents;
   private readonly crawlEvents: QueueEvents;
@@ -79,6 +91,7 @@ export class BullMqJobQueue implements JobQueue {
   constructor(connection: QueueConnection, opts: BullMqJobQueueOptions = {}) {
     this.concurrency = opts.concurrency;
     this.waitTimeoutMs = opts.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
+    this.sessionCipher = opts.sessionCipher;
     const onError =
       opts.onError ??
       ((error: Error) => console.error("[adapters-bullmq] producer error:", error));
@@ -101,12 +114,12 @@ export class BullMqJobQueue implements JobQueue {
     const maxInFlight = (opts.concurrency ?? 1) + 16;
 
     this.scrapeQueue = this.wire(
-      new Queue<ScrapeJobData, ScrapeUrlResult>(SCRAPE_QUEUE, queueOptions),
+      new Queue<ScrapeWireData, ScrapeUrlResult>(SCRAPE_QUEUE, queueOptions),
       maxInFlight,
       onError,
     );
     this.crawlQueue = this.wire(
-      new Queue<CrawlPageJobData, CrawlPageJobData[]>(CRAWL_QUEUE, queueOptions),
+      new Queue<CrawlPageWireData, CrawlPageJobData[]>(CRAWL_QUEUE, queueOptions),
       maxInFlight,
       onError,
     );
@@ -148,13 +161,22 @@ export class BullMqJobQueue implements JobQueue {
   }
 
   async addScrape(data: ScrapeJobData): Promise<ScrapeUrlResult> {
-    const job = await this.scrapeQueue.add(SCRAPE_JOB, data);
+    const job = await this.scrapeQueue.add(SCRAPE_JOB, {
+      ...data,
+      options: sealSession(data.options, this.sessionCipher),
+    });
     return job.waitUntilFinished(this.scrapeEvents, this.waitTimeoutMs);
   }
 
   async addCrawlPage(data: CrawlPageJobData): Promise<CrawlPageJobData[]> {
-    const job = await this.crawlQueue.add(CRAWL_JOB, data);
-    return job.waitUntilFinished(this.crawlEvents, this.waitTimeoutMs);
+    const job = await this.crawlQueue.add(
+      CRAWL_JOB,
+      sealSession(data, this.sessionCipher),
+    );
+    const children = await job.waitUntilFinished(this.crawlEvents, this.waitTimeoutMs);
+    // Workers return children without the session; they inherit the parent's.
+    const { storageState } = data;
+    return storageState ? children.map((c) => ({ ...c, storageState })) : children;
   }
 
   async addExtract(data: ExtractJobData): Promise<ExtractResult> {

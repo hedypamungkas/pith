@@ -78,6 +78,11 @@ Key choices:
   and the result return drops the list of discovered children; the crawl driver
   recovers them by re-reading pending pages from `CrawlStateStore` once its
   frontier is empty (added after this ADR was first accepted).
+- **Sessions are encrypted in job data.** A job's `storageState` is encrypted with
+  core's `SessionCipher` before it is queued, and is left out of the child jobs a
+  worker returns; the producer adds it back. Queueing a session without a cipher
+  is an error rather than a silent fallback. The core `JobQueue` port is unchanged:
+  sessions stay in memory with the in-process queue.
 
 ## Consequences
 
