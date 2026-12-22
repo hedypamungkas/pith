@@ -4,8 +4,8 @@ import type { Engine } from "../engine.js";
 import type { ScrapeUrlResult } from "../scrape/scrapeUrlCore.js";
 import { fetchBudgetFrom } from "../fetchBudget.js";
 import type { FreshnessScrapeResult } from "../freshness/composeFreshness.js";
-import { UnknownFreshnessTierError } from "../freshness/freshnessTiers.js";
-import { errMsg, type HandlerResult } from "./handlerResult.js";
+import type { HandlerResult } from "./handlerResult.js";
+import { publicError } from "./publicError.js";
 
 export const scrapeRequestSchema = z.object({
   url: z.string().url(),
@@ -22,7 +22,7 @@ export async function handleScrapeRequest(
   const requestId = randomUUID();
   const parsed = scrapeRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { requestId, error: parsed.error.message, errorKind: "client" };
+    return { requestId, error: parsed.error.message, errorKind: "client", code: "invalid_request" };
   }
   const { url, budget_cents, ignoreRobotsTxt, freshnessTier } = parsed.data;
   try {
@@ -47,9 +47,6 @@ export async function handleScrapeRequest(
       },
     };
   } catch (err) {
-    if (err instanceof UnknownFreshnessTierError) {
-      return { requestId, error: errMsg(err), errorKind: "client" };
-    }
-    return { requestId, error: errMsg(err), errorKind: "upstream" };
+    return { requestId, ...publicError(err) };
   }
 }
