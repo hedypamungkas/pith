@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose job fails is recorded as `failed` (with the reason in `lastError`) and the
   crawl continues, ending as `partial` or `failed`. It still rejects if the state
   store cannot be read or written.
+- `@use-pith/core`: `createEngine()` now obeys `robots.txt` by default, as documented.
+  Disallowed URLs throw `RobotsDisallowedError` (HTTP 502), or become failed pages in a
+  crawl. The engine fetches `/robots.txt` once per origin per hour, and a missing or
+  unreachable file allows everything. To opt out, set `ignoreRobotsTxt` (HTTP, MCP,
+  crawl, extract) or `skipRobotsCheck` (`scrape`) per call, or pass your own
+  `robotsResolver` to `createEngine()`.
 
 ### Fixed
 
