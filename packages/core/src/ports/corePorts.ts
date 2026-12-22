@@ -179,6 +179,23 @@ export interface FreshnessCache {
 
 export type Clock = () => Date;
 
+/** One use of the robots.txt opt-out. */
+export interface RobotsOverride {
+  operation: "scrape" | "extract" | "crawl";
+  /** The URL the caller asked for. For a crawl, its root. */
+  url: string;
+  /** Set for crawls started with an `apiKeyId`. */
+  apiKeyId?: number;
+}
+
+/** Audit log of robots.txt opt-outs. */
+export interface RobotsOverrideLog {
+  /** Called once per scrape, extract or crawl that opts out, before anything is
+   *  fetched, whether or not robots.txt would have blocked the URL. If it rejects,
+   *  the call fails, so that no opt-out goes unrecorded. */
+  record(override: RobotsOverride): Promise<void> | void;
+}
+
 export interface CorePorts {
   costRecorder: CostRecorder;
   snapshotStore: SnapshotStore;
@@ -186,6 +203,8 @@ export interface CorePorts {
   contentStore: ContentStore;
   queue: JobQueue;
   robotsResolver: RobotsResolver;
+  /** Omit to keep no record of robots.txt opt-outs (the default). */
+  robotsOverrideLog?: RobotsOverrideLog;
   freshnessCache: FreshnessCache;
   clock: Clock;
 }

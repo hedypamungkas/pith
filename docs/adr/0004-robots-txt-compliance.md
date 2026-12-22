@@ -45,10 +45,16 @@ closed-beta scope, not for review readiness.
 - **Per-request opt-out, logged**: `ignoreRobotsTxt` on `/v1/scrape`,
   `/v1/extract`, and `/v1/crawl` (applied to every page a crawl discovers,
   set once at crawl creation — not re-decided per page). Every use is
-  logged to an append-only `robots_overrides` audit table
-  (`api_key_id`, `url`, `created_at`), regardless of whether robots.txt
+  passed to the `robotsOverrideLog` port, regardless of whether robots.txt
   would have actually disallowed the URL — the override itself is the
-  auditable event, not just its consequence.
+  auditable event, not just its consequence. `PgRobotsOverrideLog` in
+  `adapters-pg` writes it to an append-only `robots_overrides` table. Without
+  the port nothing is recorded, in line with the zero-infrastructure default.
+  If recording fails, the call fails before anything is fetched.
+- **`scrapeUrlCore()` called directly checks nothing by default.** It is the
+  building block below the engine and uses the network only for the page
+  itself. Pass `robotsResolver: createRobotsResolver()` to check. `createEngine()`
+  always does, unless told otherwise. Opt-outs in direct calls are not recorded.
 - **`Crawl-delay` is honoured by crawls** (added later; originally deferred).
   The crawl driver leaves that much time between page starts on the same
   host, across all crawls of one engine. Delays above 10 seconds are cut to

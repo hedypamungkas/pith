@@ -55,7 +55,7 @@ paths:
         the static result looks like a JS-rendered SPA shell. With
         freshnessTier set, a repeat request within the tier's staleness
         window is served from cache instead of re-fetching. Checked against the target's
-        robots.txt (see `ignoreRobotsTxt` to opt out — every use is logged).
+        robots.txt (see `ignoreRobotsTxt` to opt out; the host can record every use).
       requestBody:
         required: true
         content:
@@ -493,7 +493,7 @@ components:
         ignoreRobotsTxt:
           type: boolean
           default: false
-          description: Opt out of robots.txt compliance for this call. Every use is logged for audit.
+          description: Opt out of robots.txt compliance for this call. Each use is recorded if the host configured a robotsOverrideLog.
 
     ScrapeResponse:
       type: object

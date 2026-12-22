@@ -170,6 +170,7 @@ export function createEngine(options: EngineOptions = {}): Engine {
     url: string,
     opts?: ScrapeUrlOptions,
   ): Promise<ScrapeUrlResult> => {
+    if (opts?.skipRobotsCheck) await ports.robotsOverrideLog?.record({ operation: "scrape", url });
     if (opts?.freshnessTier) return scrapeWithFreshness(url, opts);
     return queuedScrape(url, opts);
   };
@@ -185,6 +186,7 @@ export function createEngine(options: EngineOptions = {}): Engine {
         "Pass extractionBackend to createEngine({ extractionBackend }).",
       );
     }
+    if (opts.ignoreRobotsTxt) await ports.robotsOverrideLog?.record({ operation: "extract", url });
     return ports.queue.addExtract({
       url,
       schema,
@@ -231,6 +233,13 @@ export function createEngine(options: EngineOptions = {}): Engine {
       authSessionId: opts.authSessionId,
       storageState: opts.storageState,
     };
+    if (bounds.ignoreRobotsTxt) {
+      await ports.robotsOverrideLog?.record({
+        operation: "crawl",
+        url,
+        apiKeyId: opts.apiKeyId,
+      });
+    }
     return crawler.crawl(url, bounds);
   };
 
