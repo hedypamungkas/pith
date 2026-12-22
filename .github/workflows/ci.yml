@@ -45,3 +45,17 @@ jobs:
       # still pass without it; browser-dependent tests land in step 2.
       - run: npx playwright install --with-deps chromium
       - run: npm run test:integration:real
+
+  # One stable name to require in the branch rule, whatever the matrix contains.
+  # `always()` matters: a skipped required check counts as passing on GitHub.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every CI job to have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<<"$NEEDS"
