@@ -6,6 +6,7 @@ import {
   handleSearchRequest,
   handleCrawlRequest,
   handleGetCrawlStatus,
+  handleGetCrawlResults,
   type HandlerResult,
 } from "../handlers/index.js";
 
@@ -74,6 +75,18 @@ export async function createServer(
     const status = await handleGetCrawlStatus(id, engine);
     if (!status) return reply.code(404).send({ error: "Crawl not found" });
     return reply.code(200).send(status);
+  });
+  app.get("/v1/crawl/:id/results", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const query = req.query as Record<string, unknown>;
+    const r = await handleGetCrawlResults({ ...query, crawlId: id }, engine);
+    // The URL alone grants access to the content, so keep it out of shared caches.
+    reply.header("cache-control", "no-store");
+    if ("error" in r) {
+      const code = r.errorKind === "notFound" ? 404 : statusFor(r.errorKind);
+      return reply.code(code).send({ error: r.error });
+    }
+    return reply.code(200).send(r);
   });
 
   return app;

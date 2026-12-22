@@ -92,7 +92,9 @@ paths:
       summary: Start an asynchronous multi-page crawl
       description: >
         Returns immediately with a crawlId — poll GET /v1/crawl/{id} for
-        status.
+        status, then read the pages from GET /v1/crawl/{id}/results. The
+        crawlId is a random UUID, and anyone who has it can read the results,
+        so treat it as a secret.
       requestBody:
         required: true
         content:
@@ -142,6 +144,59 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /v1/crawl/{id}/results:
+    get:
+      tags: [Crawl]
+      summary: Read a crawl's pages as Markdown, one page of results at a time
+      description: >
+        Works while the crawl is still running; pages keep their position as
+        new ones are discovered. Repeat with offset set to nextOffset until
+        nextOffset is null.
+      parameters:
+        - $ref: "#/components/parameters/CrawlId"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page of crawl results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrawlResults"
+        "400":
+          description: Invalid crawl id, limit or offset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          description: The crawl state or content store could not be read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
 
   /v1/search:
     post:
@@ -448,6 +503,47 @@ components:
             Pages currently paused — counted as outstanding for finalization
             purposes, reported separately since it isn't "currently being
             worked on."
+
+    CrawlResults:
+      type: object
+      required: [crawlId, status, total, nextOffset, pages]
+      properties:
+        crawlId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, running, partial, complete, failed]
+        total:
+          type: integer
+          description: Pages discovered so far. Can grow while the crawl is running.
+        nextOffset:
+          type: integer
+          nullable: true
+          description: Offset of the next page of results, or null at the end.
+        pages:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [url, depth, status, markdown, error]
+            properties:
+              url:
+                type: string
+                format: uri
+              depth:
+                type: integer
+              status:
+                type: string
+                enum: [pending, success, failed, paused]
+              markdown:
+                type: string
+                nullable: true
+                description: Null unless the page succeeded and its content is still stored.
+              error:
+                type: string
+                nullable: true
+                description: Why the page failed. Null for other statuses.
 
     SearchRequest:
       type: object

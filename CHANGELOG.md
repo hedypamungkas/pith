@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crawl drain loop (`Promise.allSettled`). New public exports: `InProcessJobQueue`,
   `createScrapeProcessor` / `createExtractProcessor`, and the `createCrawlPageProcessor`
   processor. The in-process default stays behavior-identical to the prior inline path.
+- `@use-pith/core`: crawl results over HTTP and MCP. `GET /v1/crawl/{id}/results` and the
+  `get_crawl_results` tool return each page's URL, status and Markdown, 10 per call by
+  default and 50 at most. Anyone who has a crawl id can read its results, so treat the id
+  as a secret.
 
 ### Changed
 

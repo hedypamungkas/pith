@@ -6,5 +6,10 @@ export {
   crawlRequestSchema,
   handleCrawlRequest,
   handleGetCrawlStatus,
+  crawlResultsRequestSchema,
+  handleGetCrawlResults,
   type CrawlHandlerResult,
+  type CrawlResultPage,
+  type CrawlResults,
+  type CrawlResultsHandlerResult,
 } from "./crawl.js";
