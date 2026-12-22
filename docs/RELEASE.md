@@ -21,10 +21,11 @@ These are the **maintainer go-live actions** — the things that can't be done f
 
 1. **Update `CHANGELOG.md`** under a new `## [x.y.z] - YYYY-MM-DD` heading.
 2. **Bump `version`** in `packages/core/package.json` (and the root for consistency). Use semver: `0.x` while the API may shift.
-3. **Commit**, then tag:
+3. **Open a PR** with those changes and merge it (`main` only accepts PRs with green checks). Then tag the merged commit and push only the tag:
    ```bash
+   git switch main && git pull --ff-only
    git tag vX.Y.Z
-   git push origin main --tags
+   git push origin vX.Y.Z
    ```
 4. The **`release`** GitHub Action (`.github/workflows/release.yml`) fires on the `v*` tag: `npm ci` → `npm run build` → `npm publish --provenance --access public` from `packages/core`. Confirm the run is green and the npm page shows the new version with provenance attestation.
 5. Sanity-check the published package: `npm view @use-pith/core version` and a clean-room `npm install @use-pith/core` + `node -e "import('@use-pith/core').then(m=>m.createEngine())"`.
