@@ -18,6 +18,8 @@ export type {
   CorePorts,
   CallerContext,
   CostRecorder,
+  RobotsOverride,
+  RobotsOverrideLog,
   SnapshotStore,
   CrawlStateStore,
   ContentStore,

@@ -2,12 +2,13 @@
 
 > Postgres adapters for the [Pith](https://github.com/hedypamungkas/pith) CorePorts — drop-in persistence for `@use-pith/core`.
 
-Pith runs **zero-infra by default** (in-memory / no-op ports). This package implements the four storage/cost ports the engine already consumes against a real Postgres connection, so crawl state, the cost ledger, the freshness cache, and request snapshots **persist across restarts and across processes**.
+Pith runs **zero-infra by default** (in-memory / no-op ports). This package implements the five storage, cost and audit ports the engine already consumes against a real Postgres connection, so crawl state, the cost ledger, the freshness cache, and request snapshots **persist across restarts and across processes**.
 
 | Port | Adapter | Table(s) |
 |---|---|---|
 | `CrawlStateStore` | `PgCrawlStateStore` | `crawl_jobs`, `crawl_pages` |
 | `CostRecorder` | `PgCostRecorder` | `cost_events` |
+| `RobotsOverrideLog` | `PgRobotsOverrideLog` | `robots_overrides` |
 | `SnapshotStore` | `PgSnapshotStore` | `request_snapshots` |
 | `FreshnessCache` | `PgFreshnessCache` | `freshness` |
 
@@ -29,6 +30,7 @@ import {
   runMigrations,
   PgCrawlStateStore,
   PgCostRecorder,
+  PgRobotsOverrideLog,
   PgFreshnessCache,
   PgSnapshotStore,
 } from "@use-pith/adapters-pg";
@@ -42,6 +44,7 @@ await runMigrations(client);
 const pith = createEngine({
   crawlStateStore: new PgCrawlStateStore(client),
   costRecorder: new PgCostRecorder(client),
+  robotsOverrideLog: new PgRobotsOverrideLog(client), // records robots.txt opt-outs
   freshnessCache: new PgFreshnessCache(client),
   snapshotStore: new PgSnapshotStore(client),
 });

@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core/http`: every error reply has a stable `code`, such as `fetch_failed` or
   `robots_disallowed`. OpenAPI lists them. `createServer({ onError })` receives the original
   error for logging.
+- `@use-pith/core`, `@use-pith/adapters-pg`: robots.txt opt-outs can be recorded, as the
+  docs already claimed. Pass `robotsOverrideLog` to `createEngine()`; `PgRobotsOverrideLog`
+  writes to the new `robots_overrides` table, which `runMigrations()` creates. Nothing is
+  recorded by default.
 
 ### Changed
 
