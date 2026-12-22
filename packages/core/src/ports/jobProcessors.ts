@@ -22,12 +22,15 @@ export interface ScrapeProcessorDeps {
   centsForTier: CentsForTier;
   robotsResolver: RobotsResolver;
   costRecorder: CostRecorder;
+  /** See ScrapeUrlDeps.maxResponseBytes. */
+  maxResponseBytes?: number;
 }
 export function createScrapeProcessor(deps: ScrapeProcessorDeps): ScrapeProcessor {
   return async (data) => {
     const result = await scrapeUrlCore(data.url, data.options, {
       centsForTier: deps.centsForTier,
       robotsResolver: deps.robotsResolver,
+      maxResponseBytes: deps.maxResponseBytes,
     });
     try {
       await deps.costRecorder.recordAttempts(result.attempts);

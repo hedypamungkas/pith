@@ -19,12 +19,16 @@ const index = (...urls: string[]) =>
 /** Support files by path. Every other path is an HTML page without links. */
 let files: Record<string, string | Buffer> = {};
 let requested: string[] = [];
+/** Redirects by path. */
+let moved: Record<string, string> = {};
 let server: Server;
 let site: string;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     requested.push(req.url!);
+    const location = moved[req.url!];
+    if (location) return void res.writeHead(302, { location }).end();
     const file = files[req.url!];
     if (file !== undefined) return void res.end(file);
     if (/\.(txt|xml|gz)$/.test(req.url!)) return void res.writeHead(404).end();
@@ -40,6 +44,7 @@ afterAll(async () => {
 beforeEach(() => {
   files = {};
   requested = [];
+  moved = {};
   guard.assertPublicHost.mockReset();
   guard.assertPublicHost.mockResolvedValue(undefined);
 });
@@ -137,6 +142,26 @@ describe("sitemap limits", () => {
     files["/other-host.xml"] = urlset(`${site}/not-found`);
     expect((await crawl()).paths).toEqual(["/", "/found"]);
     expect(requested).not.toContain("/other-host.xml");
+  });
+
+  it("applies the same-host rule to nested sitemaps that redirect", async () => {
+    const other = site.replace("127.0.0.1", "localhost");
+    files["/index.xml"] = index(`${site}/away.xml`, `${site}/near.xml`);
+    moved["/away.xml"] = `${other}/elsewhere.xml`;
+    moved["/near.xml"] = "/nested.xml";
+    files["/elsewhere.xml"] = urlset("https://x.test/away");
+    files["/nested.xml"] = urlset("https://x.test/near");
+    expect(await collect(`${site}/index.xml`)).toEqual(["https://x.test/near"]);
+    expect(requested).not.toContain("/elsewhere.xml"); // not even requested
+  });
+
+  it("takes the host of an index that moved from where it was found", async () => {
+    const other = site.replace("127.0.0.1", "localhost");
+    moved["/index.xml"] = `${other}/moved-index.xml`;
+    files["/moved-index.xml"] = index(`${other}/a.xml`, `${site}/b.xml`);
+    files["/a.xml"] = urlset("https://x.test/a");
+    files["/b.xml"] = urlset("https://x.test/b");
+    expect(await collect(`${site}/index.xml`)).toEqual(["https://x.test/a"]);
   });
 
   it("stops unpacking a compressed file at 5 MiB", async () => {

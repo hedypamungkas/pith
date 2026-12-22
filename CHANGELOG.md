@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`BullMqJobQueue` producer + `runWorkers` worker host), completing the
   CorePorts adapter set (pg / minio / bullmq). It reuses the same processor
   factories as the in-process engine. It is not on npm yet.
+- `@use-pith/core`: `createEngine({ maxResponseBytes })` limits page size in both fetch
+  tiers, counted after decompression. The default is 10 MiB; larger pages now fail with
+  a clear error. At most 512 KiB of a `robots.txt` file is read, and
+  `createRobotsResolver()` caches at most 500 origins (`maxCacheEntries`).
 - `@use-pith/core`: the `JobQueue` port is now the real scrape / crawl-page /
   extract work seam — `ports.queue` routes all three job types with typed
   `addScrape` / `addCrawlPage` / `addExtract` and a batched, concurrency-aware
@@ -34,7 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tried 3 times with exponential backoff. Configure with `attempts` and `backoffMs`.
 - `@use-pith/core`: crawls can also start from a site's sitemaps with `sitemap: true` (SDK,
   HTTP and MCP). It uses the sitemaps listed in robots.txt, or `/sitemap.xml`. It
-  follows sitemap indexes at most 2 levels deep, on the same host only. Off by default.
+  follows sitemap indexes at most 2 levels deep, on the same host only, also after
+  redirects. Off by default.
 - `@use-pith/core`: crawls retry a page that fails for a temporary reason (a timeout, a
   connection error, or a 429, 502, 503 or 504 response) up to 2 times, after about 1 s and
   2 s. Change it with `createEngine({ maxCrawlPageAttempts })`; 1 turns it off. The new

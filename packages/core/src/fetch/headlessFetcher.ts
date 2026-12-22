@@ -1,8 +1,13 @@
-import type { Browser, BrowserContext } from "playwright";
+import type { Browser, BrowserContext, CDPSession, Page } from "playwright";
 import { startEgressProxy, type EgressProxy } from "./egressProxy.js";
 import { Semaphore } from "../lib/semaphore.js";
 import { assertAllowedScheme, assertPublicHost, BlockedHostError } from "./ssrfGuard.js";
-import { StaticFetchError } from "./staticFetcher.js";
+import {
+  assertValidMaxResponseBytes,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  ResponseTooLargeError,
+  StaticFetchError,
+} from "./staticFetcher.js";
 import type { StorageState } from "../types.js";
 import { USER_AGENT } from "./userAgent.js";
 
@@ -120,6 +125,71 @@ async function installRequestFilter(context: BrowserContext): Promise<void> {
   });
 }
 
+/** Rejects once the main document's decoded body passes `maxBytes`, so an
+ * oversized or endless page is abandoned while it is still downloading. */
+async function watchDocumentSize(
+  cdp: CDPSession,
+  url: string,
+  maxBytes: number,
+): Promise<{ exceeded: Promise<never> }> {
+  const { frameTree } = await cdp.send("Page.getFrameTree");
+  let documentRequestId: string | undefined;
+  let received = 0;
+  const exceeded = new Promise<never>((_resolve, reject) => {
+    cdp.on("Network.requestWillBeSent", (event) => {
+      if (event.type === "Document" && event.frameId === frameTree.frame.id) {
+        documentRequestId = event.requestId;
+        received = 0;
+      }
+    });
+    cdp.on("Network.dataReceived", (event) => {
+      if (event.requestId !== documentRequestId) return;
+      received += event.dataLength;
+      if (received > maxBytes) reject(new ResponseTooLargeError(url, maxBytes));
+    });
+  });
+  exceeded.catch(() => {}); // may reject when nobody is waiting on it any more
+  await cdp.send("Network.enable");
+  return { exceeded };
+}
+
+/** Scripts can grow a small document without limit, so measure the rendered DOM
+ * inside the browser before copying it into this process. An isolated world
+ * keeps the page from overriding what is measured. */
+async function assertRenderedSize(
+  cdp: CDPSession,
+  url: string,
+  maxBytes: number,
+): Promise<void> {
+  const { frameTree } = await cdp.send("Page.getFrameTree");
+  const { executionContextId } = await cdp.send("Page.createIsolatedWorld", {
+    frameId: frameTree.frame.id,
+  });
+  const { result } = await cdp.send("Runtime.evaluate", {
+    contextId: executionContextId,
+    expression:
+      "new TextEncoder().encode(document.documentElement?.outerHTML ?? '').byteLength",
+    returnByValue: true,
+  });
+  if (typeof result.value !== "number") {
+    throw new StaticFetchError(`Could not measure the rendered size of ${url}`, url);
+  }
+  if (result.value > maxBytes) throw new ResponseTooLargeError(url, maxBytes);
+}
+
+async function readRenderedHtml(
+  page: Page,
+  cdp: CDPSession,
+  url: string,
+  maxBytes: number,
+): Promise<string> {
+  await assertRenderedSize(cdp, url, maxBytes);
+  const html = await page.content();
+  // The page keeps running between the two calls.
+  if (Buffer.byteLength(html) > maxBytes) throw new ResponseTooLargeError(url, maxBytes);
+  return html;
+}
+
 /**
  * Tier 2 of the fetch escalation: renders the page in a real browser so
  * client-side JS has run before content is extracted. Reserved for pages the
@@ -130,7 +200,9 @@ export async function fetchHeadless(
   url: string,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
   storageState?: StorageState,
+  maxResponseBytes: number = DEFAULT_MAX_RESPONSE_BYTES,
 ): Promise<HeadlessFetchResult> {
+  assertValidMaxResponseBytes(maxResponseBytes);
   let target: URL;
   try {
     target = new URL(url);
@@ -152,7 +224,13 @@ export async function fetchHeadless(
     } catch (err) {
       throw new BrowserUnavailableError(url, err);
     }
-    const rendering = renderPage(instance.browser, url, timeoutMs, storageState);
+    const rendering = renderPage(
+      instance.browser,
+      url,
+      timeoutMs,
+      maxResponseBytes,
+      storageState,
+    );
     instance.active.add(rendering);
     try {
       return await rendering;
@@ -166,6 +244,7 @@ async function renderPage(
   browser: Browser,
   url: string,
   timeoutMs: number,
+  maxResponseBytes: number,
   storageState?: StorageState,
 ): Promise<HeadlessFetchResult> {
   const context = await browser.newContext({ userAgent: USER_AGENT, storageState });
@@ -174,10 +253,13 @@ async function renderPage(
     const page = await context.newPage();
     page.setDefaultTimeout(timeoutMs);
 
-    const response = await page.goto(url, {
-      waitUntil: "networkidle",
-      timeout: timeoutMs,
-    });
+    const cdp = await context.newCDPSession(page);
+    const { exceeded } = await watchDocumentSize(cdp, url, maxResponseBytes);
+
+    const response = await Promise.race([
+      page.goto(url, { waitUntil: "networkidle", timeout: timeoutMs }),
+      exceeded,
+    ]);
 
     if (!response) {
       throw new StaticFetchError(`Headless navigation to ${url} returned no response`, url);
@@ -191,7 +273,7 @@ async function renderPage(
       );
     }
 
-    const html = await page.content();
+    const html = await readRenderedHtml(page, cdp, url, maxResponseBytes);
     return {
       url,
       finalUrl: page.url(),

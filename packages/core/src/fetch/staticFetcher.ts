@@ -1,8 +1,12 @@
 import { guardedFetch } from "./guardedFetch.js";
+import { readTextCapped } from "./readCapped.js";
 import { USER_AGENT } from "./userAgent.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 5;
+
+/** Largest page either fetch tier accepts, measured after decompression. */
+export const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 
 export interface StaticFetchResult {
   url: string;
@@ -31,6 +35,25 @@ export class StaticFetchError extends Error {
   }
 }
 
+/** The page exceeded the configured `maxResponseBytes`. */
+export class ResponseTooLargeError extends StaticFetchError {
+  constructor(
+    url: string,
+    public readonly maxBytes: number,
+  ) {
+    super(`Response from ${url} exceeds the ${maxBytes}-byte limit (maxResponseBytes)`, url);
+    this.name = "ResponseTooLargeError";
+  }
+}
+
+/** Rejects a limit that would silently disable the check (NaN compares false).
+ * `Infinity` is accepted as an explicit opt-out. */
+export function assertValidMaxResponseBytes(maxBytes: number): void {
+  if (!(maxBytes > 0)) {
+    throw new RangeError(`maxResponseBytes must be a positive number, got ${maxBytes}`);
+  }
+}
+
 /** Reads and discards a response body so its socket is released back to the pool. */
 async function drain(response: Response): Promise<void> {
   try {
@@ -52,7 +75,9 @@ async function drain(response: Response): Promise<void> {
 export async function fetchStatic(
   url: string,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  maxResponseBytes: number = DEFAULT_MAX_RESPONSE_BYTES,
 ): Promise<StaticFetchResult> {
+  assertValidMaxResponseBytes(maxResponseBytes);
   let currentUrl: URL;
   try {
     currentUrl = new URL(url);
@@ -111,7 +136,13 @@ export async function fetchStatic(
         );
       }
 
-      const html = await response.text();
+      // Content-Length only allows an early refusal; readTextCapped enforces the limit.
+      if (Number(response.headers.get("content-length")) > maxResponseBytes) {
+        await drain(response);
+        throw new ResponseTooLargeError(url, maxResponseBytes);
+      }
+      const { text: html, truncated } = await readTextCapped(response, maxResponseBytes);
+      if (truncated) throw new ResponseTooLargeError(url, maxResponseBytes);
       return {
         url,
         finalUrl: response.url || currentUrl.toString(),

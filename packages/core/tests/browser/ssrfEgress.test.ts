@@ -50,7 +50,6 @@ vi.mock("playwright", async (importOriginal) => {
   return { ...actual, chromium: { launch } };
 });
 
-import { createRobotsHints } from "../../src/crawl/robotsHints.js";
 import { collectSitemapUrls } from "../../src/crawl/sitemap.js";
 import { closeBrowser, fetchHeadless, launchBrowser } from "../../src/fetch/headlessFetcher.js";
 import { createRobotsResolver } from "../../src/fetch/robotsGuard.js";
@@ -284,7 +283,7 @@ describe("SSRF guard at connection time (real guard, real Chromium)", () => {
   });
 
   describe("crawl support files", () => {
-    const crawlDelay = (origin: string) => createRobotsHints().crawlDelayMs(`${origin}/`);
+    const crawlDelay = (origin: string) => createRobotsResolver().crawlDelayMs(`${origin}/`);
     const sitemapPages = (path: string, origin = publicUrl) =>
       collectSitemapUrls([origin + path], 10, (url) => url);
 

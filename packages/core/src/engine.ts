@@ -23,6 +23,7 @@ import {
   type CrawlKickoffOptions,
 } from "./crawl/pureCrawler.js";
 import { HostPacer } from "./crawl/hostPacer.js";
+import { assertValidMaxResponseBytes } from "./fetch/staticFetcher.js";
 import { closeBrowser } from "./fetch/headlessFetcher.js";
 import type { StorageState } from "./types.js";
 import { composeFreshness } from "./freshness/composeFreshness.js";
@@ -46,6 +47,10 @@ export interface EngineOptions extends Partial<CorePorts> {
    *  timeout, a connection error, or a 429, 502, 503 or 504 response). Default
    *  `DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS` (3); 1 turns retries off. */
   maxCrawlPageAttempts?: number;
+  /** Largest page scrape/crawl/extract accept, in bytes after decompression.
+   * Larger pages fail. Defaults to DEFAULT_MAX_RESPONSE_BYTES (10 MiB). With a
+   * remote `queue`, also set it on the worker's processors. */
+  maxResponseBytes?: number;
 }
 
 export const DEFAULT_MAX_CRAWL_PAGES_PER_HOST = 4;
@@ -105,6 +110,8 @@ export interface Engine {
  */
 export function createEngine(options: EngineOptions = {}): Engine {
   const ports: CorePorts = { ...createNullPorts(), ...options };
+  const { maxResponseBytes } = options;
+  if (maxResponseBytes !== undefined) assertValidMaxResponseBytes(maxResponseBytes);
   const extractionBackend = options.extractionBackend;
   const searchBackend = options.searchBackend;
   const tierCatalog = options.freshnessTierCatalog ?? DEFAULT_TIER_CATALOG;
@@ -122,6 +129,7 @@ export function createEngine(options: EngineOptions = {}): Engine {
     centsForTier,
     robotsResolver: ports.robotsResolver,
     costRecorder: ports.costRecorder,
+    maxResponseBytes,
   });
 
   // The crawl-page processor's fetch step is raw scrapeUrlCore (the processor
@@ -129,7 +137,12 @@ export function createEngine(options: EngineOptions = {}): Engine {
   const crawlScrape = (
     url: string,
     opts: { storageState?: StorageState; skipRobotsCheck?: boolean },
-  ) => scrapeUrlCore(url, opts, { centsForTier, robotsResolver: ports.robotsResolver });
+  ) =>
+    scrapeUrlCore(url, opts, {
+      centsForTier,
+      robotsResolver: ports.robotsResolver,
+      maxResponseBytes,
+    });
   const processCrawlPage = createCrawlPageProcessor({
     scrape: crawlScrape,
     stateStore: ports.crawlStateStore,

@@ -1,7 +1,7 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createEngine, createRobotsHints } from "../../src/index.js";
+import { createEngine, createRobotsResolver } from "../../src/index.js";
 import { fetchBounded } from "../../src/crawl/boundedFetch.js";
 
 const guard = vi.hoisted(() => ({ assertPublicHost: vi.fn() }));
@@ -60,14 +60,29 @@ describe("Crawl-delay", () => {
     const url = await serve((_req, res) => void res.end(robots.body));
     const delay = async (body: string) => {
       robots.body = body;
-      return createRobotsHints().crawlDelayMs(url); // a new instance has an empty cache
+      return createRobotsResolver().crawlDelayMs(url); // a new instance has an empty cache
     };
     expect(await delay("User-agent: *\nCrawl-delay: 5\n\nUser-agent: pith-bot\nCrawl-delay: 2")).toBe(2000);
     expect(await delay("User-agent: *\nCrawl-delay: 86400")).toBe(10_000);
     expect(await delay("User-agent: *\nCrawl-delay: -5")).toBe(0);
     expect(await delay("User-agent: *\nCrawl-delay: soon")).toBe(0);
     expect(await delay("")).toBe(0);
-    expect(await createRobotsHints().crawlDelayMs("not a url")).toBe(0);
+    expect(await createRobotsResolver().crawlDelayMs("not a url")).toBe(0);
+  });
+});
+
+describe("robots.txt requests", () => {
+  it("fetches the file once for rules, delay and sitemaps, even at the same time", async () => {
+    let requests = 0;
+    const url = await serve((_req, res) => {
+      requests++;
+      res.end("User-agent: *\nDisallow: /no\nCrawl-delay: 1\nSitemap: https://x.test/s.xml");
+    });
+    const robots = createRobotsResolver();
+    expect(
+      await Promise.all([robots.isAllowed(`${url}/no`), robots.crawlDelayMs(url), robots.sitemaps(url)]),
+    ).toEqual([false, 1000, ["https://x.test/s.xml"]]);
+    expect(requests).toBe(1);
   });
 });
 
@@ -77,7 +92,7 @@ describe("fetchBounded", () => {
       const timer = setInterval(() => res.write("x".repeat(1000)), 1);
       res.on("close", () => clearInterval(timer));
     });
-    expect((await fetchBounded(url, 2500))?.length).toBe(2500);
+    expect((await fetchBounded(url, 2500))?.body.length).toBe(2500);
   });
 
   it("checks every redirect hop with the SSRF guard", async () => {

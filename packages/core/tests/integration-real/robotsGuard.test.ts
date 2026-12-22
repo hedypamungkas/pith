@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Real loopback HTTP on purpose — this suite tests robots.txt fetch/parse/cache
 // mechanics, not the SSRF guard (unit/ssrfGuard.test.ts covers that).
@@ -95,5 +95,53 @@ describe("createRobotsResolver", () => {
     expect(fetchCount).toBe(2);
 
     await new Promise((r) => countingServer.close(r));
+  });
+
+  describe("cache eviction", () => {
+    const fetches: string[] = [];
+    let servers: Server[];
+    let a: string;
+    let b: string;
+    let c: string;
+
+    beforeAll(async () => {
+      servers = ["a", "b", "c"].map((name) =>
+        createServer((_req, res) => {
+          fetches.push(name);
+          res.writeHead(200).end("");
+        }),
+      );
+      [a, b, c] = (await Promise.all(servers.map(listen))) as [string, string, string];
+    });
+    afterAll(() => Promise.all(servers.map((s) => new Promise((r) => s.close(r)))));
+    beforeEach(() => {
+      fetches.length = 0;
+    });
+
+    it("drops the oldest origin once maxCacheEntries is reached", async () => {
+      const robots = createRobotsResolver({ maxCacheEntries: 2 });
+      for (const url of [a, b, a, c, b, a]) await robots.isAllowed(`${url}/`);
+      // c evicts a, the oldest; b is still cached; a has to be fetched again.
+      expect(fetches).toEqual(["a", "b", "c", "a"]);
+    });
+
+    it("counts a refreshed origin as new", async () => {
+      let clock = 0;
+      const robots = createRobotsResolver({
+        maxCacheEntries: 2,
+        cacheTtlMs: 1000,
+        clock: () => clock,
+      });
+      await robots.isAllowed(`${a}/`);
+      clock = 900;
+      await robots.isAllowed(`${b}/`);
+      clock = 1100; // a has expired, so it is fetched again and becomes newer than b
+      for (const url of [a, c, a, b]) await robots.isAllowed(`${url}/`);
+      expect(fetches).toEqual(["a", "b", "a", "c", "b"]);
+    });
+
+    it.each([0, Number.NaN])("rejects the invalid limit %s", (maxCacheEntries) => {
+      expect(() => createRobotsResolver({ maxCacheEntries })).toThrow(RangeError);
+    });
   });
 });

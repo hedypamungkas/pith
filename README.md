@@ -109,6 +109,7 @@ Everything is optional. Pith ships no default billable endpoint.
 | `EXTRACTION_BASE_URL` | extract | OpenAI-compatible endpoint. The live benchmark defaults to `https://api.openai.com/v1`. |
 | `EXTRACTION_MODEL` | extract | e.g. `gpt-4o-mini`. |
 | `BRAVE_API_KEY` | search | Required to enable the Brave search backend. |
+| `maxResponseBytes` (`createEngine` option) | scrape / crawl / extract | Largest page accepted, after decompression. Default 10 MiB; larger pages fail. |
 | `freshnessTier` (per-request) | scrape | Opt into stale-while-revalidate caching (`"news"` / `"standard"`); see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md). |
 
 See [`.env.example`](./.env.example) for the full list (zero required).
