@@ -111,6 +111,10 @@ Everything is optional. Pith ships no default billable endpoint.
 
 See [`.env.example`](./.env.example) for the full list (zero required).
 
+### Network access
+
+The static and headless tiers connect directly to the sites they fetch. System proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, OS proxy configuration) are ignored, so the host needs direct outbound access. HTTPS certificates are verified as usual.
+
 ## Why Pith
 
 - **Defense-in-depth content cleaning** — boilerplate is stripped *before* Readability runs, so the reader sees real article text, not nav chrome.
@@ -118,7 +122,7 @@ See [`.env.example`](./.env.example) for the full list (zero required).
 - **Tier escalation** — static fetch first, headless only when the result is thin or the static fetch fails; a budget ceiling can decline an escalation that has a cheaper fallback.
 - **Deterministic request inspection / replay** — every request is snapshot-able and replayable.
 - **Opt-in freshness** — stale-while-revalidate scrape cache with a monotonically-tightening tier model.
-- **Test-first quality gate** — a 5-project Vitest matrix (unit / smoke / integration-real / integration-nock / accuracy) stays green key-free on every PR; the `accuracy` project replays stored model responses, good and bad, through the real extraction pipeline. It tests the pipeline, not a live model; the 20-fixture live benchmark (`npm run benchmark:live`) is manual and opt-in.
+- **Test-first quality gate** — a 6-project Vitest matrix (unit / smoke / integration-real / browser / integration-nock / accuracy) stays green key-free on every PR; the `accuracy` project replays stored model responses, good and bad, through the real extraction pipeline. It tests the pipeline, not a live model; the 20-fixture live benchmark (`npm run benchmark:live`) is manual and opt-in.
 
 ## Architecture
 

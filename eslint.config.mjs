@@ -59,7 +59,27 @@ export default tseslint.config(
         "error",
         { paths: ["pg", "ioredis", "bullmq", "minio", "kafkajs"] },
       ],
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "fetch",
+          message: "Use guardedFetch (src/fetch/guardedFetch.ts) for any URL that a caller or a page supplies.",
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        { object: "globalThis", property: "fetch", message: "Use guardedFetch (src/fetch/guardedFetch.ts)." },
+      ],
     },
+  },
+  {
+    // These call one service whose address the host configures.
+    files: [
+      "packages/core/src/auth/vaultTransitKeyProvider.ts",
+      "packages/core/src/extract/openAiCompatibleExtractionAdapter.ts",
+      "packages/core/src/search/braveSearchAdapter.ts",
+    ],
+    rules: { "no-restricted-globals": "off" },
   },
   prettierConfig,
 );

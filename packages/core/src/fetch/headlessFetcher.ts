@@ -1,4 +1,5 @@
 import type { Browser, BrowserContext } from "playwright";
+import { startEgressProxy, type EgressProxy } from "./egressProxy.js";
 import { Semaphore } from "../lib/semaphore.js";
 import { assertAllowedScheme, assertPublicHost, BlockedHostError } from "./ssrfGuard.js";
 import { StaticFetchError } from "./staticFetcher.js";
@@ -17,6 +18,7 @@ export interface HeadlessFetchResult {
 }
 
 let browser: Browser | null = null;
+let egressProxy: EgressProxy | null = null;
 const headlessSemaphore = new Semaphore(MAX_CONCURRENT_CONTEXTS);
 
 /** Launches the single shared browser process. Call once at worker startup. */
@@ -26,23 +28,37 @@ export async function launchBrowser(): Promise<void> {
   // — a static-only consumer pays nothing for it. Only launching the browser
   // (the headless tier) pulls it in.
   const { chromium } = await import("playwright");
-  browser = await chromium.launch({ headless: true });
+  const proxy = await startEgressProxy();
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      // Chromium bypasses proxies for loopback unless told not to.
+      proxy: { server: proxy.url, bypass: "<-loopback>" },
+      // WebRTC would otherwise send UDP directly, around the proxy.
+      args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+    });
+    egressProxy = proxy;
+  } catch (err) {
+    await proxy.close();
+    throw err;
+  }
 }
 
 export async function closeBrowser(): Promise<void> {
   await browser?.close();
   browser = null;
+  await egressProxy?.close();
+  egressProxy = null;
 }
 
 /**
- * Every outgoing request from the page (navigation, redirects, XHR, images,
- * fetch calls the page's own JS makes) is checked against the SSRF guard.
- * The manual-redirect-loop check in staticFetcher.ts only covers navigation it
- * initiates itself — Playwright can navigate through redirects and issue
- * sub-resource requests the caller never sees directly, so the guard has to
- * live at the routing layer to cover all of it.
+ * Early rejection of requests the page issues, before they leave the browser.
+ * This is NOT the enforcement point: Playwright does not call route handlers
+ * for the later hops of a redirect, and the browser would resolve DNS again
+ * itself. The egress proxy every browser connection goes through (see
+ * launchBrowser / egressProxy.ts) is what validates each actual destination.
  */
-async function installSsrfGuard(context: BrowserContext): Promise<void> {
+async function installRequestFilter(context: BrowserContext): Promise<void> {
   await context.route("**/*", async (route) => {
     const requestUrl = new URL(route.request().url());
     try {
@@ -89,7 +105,7 @@ export async function fetchHeadless(
 
     const context = await browser.newContext({ userAgent: USER_AGENT, storageState });
     try {
-      await installSsrfGuard(context);
+      await installRequestFilter(context);
       const page = await context.newPage();
       page.setDefaultTimeout(timeoutMs);
 

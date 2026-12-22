@@ -53,6 +53,17 @@ export default defineConfig({
         },
       },
       {
+        // Starts real browsers, which can starve other tests of CPU. So these
+        // files run after the other projects, one at a time.
+        test: {
+          ...common,
+          name: "browser",
+          include: ["packages/**/tests/browser/**/*.test.ts"],
+          fileParallelism: false,
+          sequence: { groupOrder: 2 },
+        },
+      },
+      {
         test: {
           ...common,
           name: "integration-nock",

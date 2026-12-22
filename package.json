@@ -20,7 +20,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit --project unit-pglite",
     "test:smoke": "vitest run --project smoke",
-    "test:integration:real": "vitest run --project integration-real",
+    "test:integration:real": "vitest run --project integration-real --project browser",
     "test:integration:nock": "vitest run --project integration-nock",
     "test:accuracy": "vitest run --project accuracy",
     "benchmark:live": "PITH_LIVE_BENCHMARK=1 vitest run --project live",

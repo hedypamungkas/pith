@@ -30,7 +30,8 @@ export function isTransientFetchError(err: StaticFetchError): boolean {
   if (!(cause instanceof Error)) return false;
   // AbortError: the static fetcher aborts only on its timeout. TimeoutError: Playwright.
   if (cause.name === "AbortError" || cause.name === "TimeoutError") return true;
-  const code = (cause.cause as { code?: unknown } | undefined)?.code;
+  // guardedFetch reports the socket error itself; global fetch wraps it in another one.
+  const { code } = ("code" in cause ? cause : (cause.cause ?? {})) as { code?: unknown };
   if (typeof code === "string" && TRANSIENT_CODES.has(code)) return true;
   return TRANSIENT_BROWSER_ERROR.test(cause.message);
 }

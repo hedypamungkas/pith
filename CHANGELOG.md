@@ -108,6 +108,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: HTTP and MCP errors from scrape, extract and search no longer repeat raw
   internal or backend messages. Use `code` over HTTP, and `onError` to log the details.
 - `@use-pith/core/http`: a URL that robots.txt disallows now gives 403 instead of 502.
+- `@use-pith/core`: page, `robots.txt` and headless browser requests now share one
+  egress path. The headless browser no longer uses the system proxy settings, so a host
+  that can only reach the internet through a proxy cannot use the headless tier.
 
 ### Fixed
 

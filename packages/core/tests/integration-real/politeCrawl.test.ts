@@ -84,13 +84,13 @@ describe("fetchBounded", () => {
     const seen: string[] = [];
     const url = await serve((req, res) => {
       seen.push(req.url!);
-      res.writeHead(302, { location: "http://blocked.test/secret" }).end();
+      res.writeHead(302, { location: "http://127.0.0.2/secret" }).end();
     });
     guard.assertPublicHost.mockImplementation(async (host: string) => {
-      if (host === "blocked.test") throw new Error("blocked");
+      if (host === "127.0.0.2") throw new Error("blocked");
     });
     expect(await fetchBounded(`${url}/start`, 100)).toBeNull();
-    expect(guard.assertPublicHost.mock.calls.map(([h]) => h)).toEqual(["127.0.0.1", "blocked.test"]);
+    expect(guard.assertPublicHost.mock.calls.map(([h]) => h)).toEqual(["127.0.0.1", "127.0.0.2"]);
     expect(seen).toEqual(["/start"]);
   });
 

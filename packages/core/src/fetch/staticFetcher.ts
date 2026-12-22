@@ -1,4 +1,4 @@
-import { assertAllowedScheme, assertPublicHost } from "./ssrfGuard.js";
+import { guardedFetch } from "./guardedFetch.js";
 import { USER_AGENT } from "./userAgent.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -32,19 +32,14 @@ async function drain(response: Response): Promise<void> {
   }
 }
 
-async function validateDestination(url: URL): Promise<void> {
-  assertAllowedScheme(url);
-  await assertPublicHost(url.hostname);
-}
-
 /**
  * Tier 1 of the fetch escalation: a plain HTTP GET, no JS execution. Handles
  * the majority of the static web at a fraction of the cost of a headless browser.
  *
  * Redirects are followed manually (not via fetch's `redirect: "follow"`) so
- * every hop's destination is re-validated against the SSRF guard — the final
- * destination of a redirect chain can differ from the URL a caller originally
- * supplied.
+ * every hop goes through guardedFetch, which validates the destination and
+ * connects only to the address it validated — the final destination of a
+ * redirect chain can differ from the URL a caller originally supplied.
  */
 export async function fetchStatic(
   url: string,
@@ -62,11 +57,8 @@ export async function fetchStatic(
 
   try {
     for (let redirectCount = 0; ; redirectCount++) {
-      await validateDestination(currentUrl);
-
-      const response = await fetch(currentUrl, {
+      const response = await guardedFetch(currentUrl, {
         signal: controller.signal,
-        redirect: "manual",
         headers: {
           "User-Agent": USER_AGENT,
           Accept: "text/html,application/xhtml+xml",

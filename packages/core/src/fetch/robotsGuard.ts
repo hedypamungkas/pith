@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { assertAllowedScheme, assertPublicHost } from "./ssrfGuard.js";
+import { guardedFetch } from "./guardedFetch.js";
 import { USER_AGENT, ROBOTS_USER_AGENT_TOKEN } from "./userAgent.js";
 
 // robots-parser ships a CJS factory whose bundled .d.ts declares an ambient
@@ -76,12 +76,8 @@ export function createRobotsResolver(
     const timeout = setTimeout(() => controller.abort(), DEFAULT_FETCH_TIMEOUT_MS);
     try {
       for (let redirectCount = 0; ; redirectCount++) {
-        assertAllowedScheme(currentUrl);
-        await assertPublicHost(currentUrl.hostname);
-
-        const response = await fetch(currentUrl, {
+        const response = await guardedFetch(currentUrl, {
           signal: controller.signal,
-          redirect: "manual",
           headers: { "User-Agent": USER_AGENT },
         });
 
