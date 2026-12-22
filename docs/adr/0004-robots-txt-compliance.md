@@ -71,7 +71,10 @@ closed-beta scope, not for review readiness.
   changes which pages a bounded crawl reaches. Without a directive,
   `/sitemap.xml` is tried. Sitemap pages must pass the crawl's bounds and the
   robots.txt check like any link. Every request goes through the SSRF guard,
-  and a crawl reads at most 10 sitemap files of 5 MiB each.
+  and a crawl reads at most 10 sitemap files of 5 MiB each, before and after
+  unpacking. Indexes are followed at most 2 levels deep. A sitemap listed in
+  the site's robots.txt may be on another host, as the sitemap protocol allows.
+  A file listed in an index must be on the same host as that index.
 
 ## Non-goals (explicitly deferred)
 
