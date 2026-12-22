@@ -60,6 +60,17 @@ export function composeFreshness(
     const { freshnessTier: _omit, ...scrapeOpts } = opts;
     void _omit;
 
+    // The cache is keyed by URL alone, so a page fetched with a session must not
+    // be stored in it (another caller could be served it) or read from it.
+    if (opts.storageState) {
+      const result = await scrape(url, scrapeOpts);
+      return {
+        ...result,
+        freshness: computeFreshness(tier, new Date(result.fetchedAt), clock()),
+        fromCache: false,
+      };
+    }
+
     const cached = await cache.tryGet(url);
 
     // (1) Fresh hit — no fetch.

@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_crawl_results` tool return each page's URL, status and Markdown, 10 per call by
   default and 50 at most. Anyone who has a crawl id can read its results, so treat the id
   as a secret.
+- `@use-pith/core`: `freshnessTier` now works on `POST /v1/scrape` and the MCP `scrape`
+  tool. OpenAPI documented it, but it was ignored. Without it every call still fetches.
+- `@use-pith/core/mcp`: `max_length` and `start_index` on `scrape` and `get_crawl_results`.
+  The reply has `total_length` and `next_start_index`.
 - `@use-pith/core/http`: optional token authentication through `createServer({ auth })`.
   It takes a shared token or a function that checks one, and covers every route except
   `/health`. The server stays open by default.
@@ -55,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   jobs with an earlier build, upgrade the workers first, then clear the finished jobs
   that BullMQ still retains.
 - `@use-pith/core`: the user agent now links to the project's repository.
+- `@use-pith/core/mcp`: smaller replies. The server sends each result once, as JSON text,
+  and no longer repeats it in `structuredContent` (`callTool()` still returns both). MCP
+  `scrape` no longer includes `text`, which repeats the Markdown. Markdown is cut at 50,000
+  characters for `scrape` and 5,000 per page for `get_crawl_results` unless you set
+  `max_length`.
+- `@use-pith/core`: scrapes with a `storageState` no longer use the freshness cache, which is
+  keyed by URL only. `InMemoryFreshnessCache` now holds 500 pages by default.
 
 ### Fixed
 

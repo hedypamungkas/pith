@@ -94,7 +94,7 @@ With `auth` set, every route except `/health` needs the token as `Authorization:
 }
 ```
 
-The 6 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `get_crawl_results`, `extract`) then appear in the client. Full setup in [`examples/mcp/`](./examples/mcp).
+The 6 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `get_crawl_results`, `extract`) then appear in the client. `scrape` and `get_crawl_results` cut long pages at `max_length` characters (50,000 and 5,000 per page by default) and return `next_start_index` for reading on with `start_index`. Full setup in [`examples/mcp/`](./examples/mcp).
 
 ## Configuration
 
