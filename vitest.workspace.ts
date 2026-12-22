@@ -45,4 +45,17 @@ export default defineWorkspace([
       include: ["packages/**/tests/accuracy/**/*.test.ts"],
     },
   },
+  // Calls a real model, so it only exists when asked for by name
+  // (`npm run benchmark:live`); `npm test` must never spend money.
+  ...(process.env.PITH_LIVE_BENCHMARK === "1"
+    ? [
+        {
+          test: {
+            ...common,
+            name: "live",
+            include: ["packages/**/tests/live/**/*.test.ts"],
+          },
+        },
+      ]
+    : []),
 ]);

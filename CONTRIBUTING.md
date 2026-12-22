@@ -30,13 +30,19 @@ npm test                    # all 5 projects, green key-free
 | `smoke` | the "no infra on import" invariant | every PR |
 | `integration-real` | real loopback fetch/crawl/HTTP/MCP, still key-free | every PR |
 | `integration-nock` | HTTP-mocked adapter variants | every PR |
-| `accuracy` | the 20-fixture extraction benchmark | nightly only (key-gated via `EXTRACTION_API_KEY`); `describe.skipIf` keeps it a no-op in PR CI |
+| `accuracy` | the extraction pipeline fed stored model responses, including bad ones that must be caught | every PR + nightly |
 
 Run one: `npm run test:unit` / `test:smoke` / `test:integration:real` / `test:integration:nock` / `test:accuracy`.
 
 ## Adding a fixture
 
-Accuracy fixtures live in `packages/core/tests/accuracy/extractionFixtures.ts`. Keep them **synthetic** (use `example.test` domains, the `555` phone prefix, fictional names/brands) — never paste real crawled HTML or real PII. A fixture that exercises a new field type (string/number/boolean) is the most useful addition. Update `expected` in lockstep with the input.
+`accuracy` tests Pith's own pipeline (content extraction, schema validation, citation checks, flagging), **not** how well a live model extracts. For that, run the 20-fixture live benchmark by hand; it calls whatever provider you configure and may cost money, so it is never scheduled:
+
+```bash
+EXTRACTION_API_KEY=… EXTRACTION_BASE_URL=… EXTRACTION_MODEL=… npm run benchmark:live
+```
+
+Replay fixtures live in `packages/core/tests/accuracy/replayFixtures.ts`, live ones in `packages/core/tests/live/extractionFixtures.ts`. Keep them **synthetic** (use `example.test` domains, the `555` phone prefix, fictional names/brands) — never paste real crawled HTML or real PII. A fixture that exercises a new field type (string/number/boolean) is the most useful addition. Update `expected` in lockstep with the input.
 
 ## Commit & PR style
 

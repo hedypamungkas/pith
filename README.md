@@ -97,7 +97,7 @@ Everything is optional. Pith ships no default billable endpoint.
 | Env var | Face / feature | Notes |
 |---|---|---|
 | `EXTRACTION_API_KEY` | extract | Required to enable structured extraction. |
-| `EXTRACTION_BASE_URL` | extract | OpenAI-compatible endpoint. The accuracy benchmark defaults to `https://api.openai.com/v1`. |
+| `EXTRACTION_BASE_URL` | extract | OpenAI-compatible endpoint. The live benchmark defaults to `https://api.openai.com/v1`. |
 | `EXTRACTION_MODEL` | extract | e.g. `gpt-4o-mini`. |
 | `BRAVE_API_KEY` | search | Required to enable the Brave search backend. |
 | `freshnessTier` (per-request) | scrape | Opt into stale-while-revalidate caching (`"news"` / `"standard"`); see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md). |
@@ -111,7 +111,7 @@ See [`.env.example`](./.env.example) for the full list (zero required).
 - **Tier escalation** — static fetch first, headless only when the result is thin or the static fetch fails; a budget ceiling can decline an escalation that has a cheaper fallback.
 - **Deterministic request inspection / replay** — every request is snapshot-able and replayable.
 - **Opt-in freshness** — stale-while-revalidate scrape cache with a monotonically-tightening tier model.
-- **Test-first quality gate** — a 5-project Vitest matrix (unit / smoke / integration-real / integration-nock / accuracy) stays green key-free on every PR; the 20-fixture extraction accuracy benchmark runs nightly (key-gated), hard-asserting ≥90% field accuracy and ≥90% citation verification against real model output.
+- **Test-first quality gate** — a 5-project Vitest matrix (unit / smoke / integration-real / integration-nock / accuracy) stays green key-free on every PR; the `accuracy` project replays stored model responses, good and bad, through the real extraction pipeline. It tests the pipeline, not a live model; the 20-fixture live benchmark (`npm run benchmark:live`) is manual and opt-in.
 
 ## Architecture
 

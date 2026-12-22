@@ -40,6 +40,7 @@ jobs:
       - run: npm run test:unit
       - run: npm run test:integration:nock
       - run: npm run test:smoke
+      - run: npm run test:accuracy
       # The real-Chromium suite: browser binary is fetched on demand, so it
       # installs after the key-free suites prove green. Static-only skeletons
       # still pass without it; browser-dependent tests land in step 2.

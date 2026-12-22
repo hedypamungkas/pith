@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: Markdown output now keeps HTML data tables as GFM pipe tables
   instead of one loose line per cell, and no longer drops `<header>` content
   inside `<article>`/`<main>` or blocks whose class merely contains "promotion".
+- `@use-pith/core`: a model-reported confidence or citation support score that is not a
+  number between 0 and 1 (such as `"high"` or `95`) now counts as 0, so the field is
+  flagged. Previously such scores passed as certain.
 
 ## [0.1.2] - 2026-07-27
 
