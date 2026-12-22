@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The published 0.1.2 uses jsdom 24 and is not affected. CI now also tests Node 26 and
   the oldest supported release.
 
+- `@use-pith/adapters-bullmq`: `storageState` is now encrypted in job data. Queueing an
+  authenticated scrape or crawl requires the new `sessionCipher` option on
+  `BullMqJobQueue` and `runWorkers`; without it the job is refused. If you queued authenticated
+  jobs with an earlier build, upgrade the workers first, then clear the finished jobs
+  that BullMQ still retains.
+- `@use-pith/core`: the user agent now links to the project's repository.
+
 ### Fixed
 
 - `@use-pith/core`: a crawl no longer stays `running` forever when a page is blocked

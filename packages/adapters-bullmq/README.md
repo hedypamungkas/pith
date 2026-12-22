@@ -79,6 +79,18 @@ await workers.close();
   so a worker that crashed _after_ finalizing a page is safe to re-drive (no
   re-scrape, no re-bill). A crash _before_ finalization re-processes the page.
   Children whose parent's result was lost are picked up again from the state store.
+- **Authenticated jobs.** BullMQ keeps job data in Redis after a job finishes, so
+  `storageState` is encrypted before it is queued. Pass a `sessionCipher` with the
+  same keys to both sides, for example core's `EnvKeySessionCipher`:
+
+  ```ts
+  const sessionCipher = new EnvKeySessionCipher(new Map([[1, key]]), 1); // 32-byte key
+  new BullMqJobQueue(redis, { concurrency, sessionCipher });
+  runWorkers(redis, { scrape, crawlPage, extract, concurrency, sessionCipher });
+  ```
+
+  Without a cipher nothing is queued: an authenticated scrape throws, and an
+  authenticated crawl ends as `failed` with the reason in the page's `lastError`.
 - **Worker connections.** BullMQ's blocking consumers (Worker, QueueEvents)
   require `maxRetriesPerRequest: null`; the adapter sets it when you pass
   connection options. Pass the host-owned connection (options or an `ioredis`

@@ -1,8 +1,13 @@
 import { describe, beforeAll, beforeEach, afterAll, it, expect } from "vitest";
+import { randomBytes } from "node:crypto";
 import { Redis } from "ioredis";
 import { BullMqJobQueue, runWorkers, type WorkerHandle } from "../../src/index.js";
 import { redisFromEnv, type RedisHandle } from "../helpers/redis.js";
-import { createNullPorts, createCrawlPageProcessor } from "@use-pith/core";
+import {
+  createNullPorts,
+  createCrawlPageProcessor,
+  EnvKeySessionCipher,
+} from "@use-pith/core";
 import type {
   ScrapeProcessor,
   CrawlPageProcessor,
@@ -294,6 +299,55 @@ describe.skipIf(!process.env.REDIS_URL)("BullMqJobQueue round-trip (real Redis)"
       expect((caught as Error).message).toBe("robots disallows https://x.test/"); // message survives
     } finally {
       await h.close();
+    }
+  });
+
+  it("never writes a plain session to Redis, but delivers it to workers and children", async () => {
+    const storageState = {
+      cookies: [],
+      origins: [
+        { origin: "https://x.test", localStorage: [{ name: "k", value: "plain-value" }] },
+      ],
+    };
+    const sessionCipher = new EnvKeySessionCipher(new Map([[1, randomBytes(32)]]), 1);
+    const prefix = uniquePrefix();
+    const seen: unknown[] = [];
+    const queue = new BullMqJobQueue(redis.connection, { prefix, sessionCipher });
+    const workers = runWorkers(redis.connection, {
+      scrape: async (d) => {
+        seen.push(d.options.storageState);
+        return SCRAPE_RESULT;
+      },
+      crawlPage: async (d) => {
+        seen.push(d.storageState);
+        return [{ ...d, pageId: 2, url: "https://x.test/child" }];
+      },
+      extract: noopExtract,
+      prefix,
+      sessionCipher,
+    });
+    const client = new Redis({ ...redis.connection, maxRetriesPerRequest: null });
+    try {
+      await Promise.all([queue.ready(), workers.ready()]);
+      const children = await queue.addCrawlPage(crawlData({ storageState }));
+      await queue.addScrape({ url: "https://x.test/", options: { storageState } });
+      expect(seen).toEqual([storageState, storageState]);
+      expect(children[0]).toMatchObject({ pageId: 2, storageState });
+
+      // Job hashes hold the data and return value; streams hold the events.
+      const stored: unknown[] = [];
+      for (const key of await client.keys(`${prefix}:*`)) {
+        const type = await client.type(key);
+        if (type === "hash") stored.push(await client.hgetall(key));
+        if (type === "stream") stored.push(await client.xrange(key, "-", "+"));
+      }
+      const text = JSON.stringify(stored);
+      expect(text).toContain("sealedSession");
+      expect(text).not.toContain("plain-value");
+    } finally {
+      client.disconnect();
+      await workers.close();
+      await queue.close();
     }
   });
 

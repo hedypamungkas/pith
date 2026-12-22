@@ -39,6 +39,7 @@ export { normalizeQueueConnection, normalizeBlockingConnection } from "./connect
 
 export { BullMqJobQueue, createBullMqJobQueue } from "./bullMqJobQueue.js";
 export type { BullMqJobQueueOptions } from "./bullMqJobQueue.js";
+export type { SealedSession } from "./sessionSealing.js";
 
 export { runWorkers, createWorkers } from "./runWorkers.js";
 export type { RunWorkersOptions, WorkerHandle } from "./runWorkers.js";

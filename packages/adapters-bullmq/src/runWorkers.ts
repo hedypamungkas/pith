@@ -8,8 +8,11 @@ import type {
   CrawlPageJobData,
   ExtractJobData,
   ExtractResult,
+  SessionCipher,
 } from "@use-pith/core";
 import { SCRAPE_QUEUE, CRAWL_QUEUE, EXTRACT_QUEUE } from "./queueNames.js";
+import type { CrawlPageWireData, ScrapeWireData } from "./bullMqJobQueue.js";
+import { openSession } from "./sessionSealing.js";
 import { normalizeBlockingConnection, type QueueConnection } from "./connection.js";
 
 export interface RunWorkersOptions {
@@ -34,6 +37,9 @@ export interface RunWorkersOptions {
   /** BullMQ key prefix (default `bull`). MUST match the `BullMqJobQueue` prefix
    *  so producer + workers share a keyspace. */
   prefix?: string;
+  /** Decrypts sessions queued by `BullMqJobQueue`. Must have the same keys as the
+   *  producer's `sessionCipher`. */
+  sessionCipher?: SessionCipher;
 }
 
 export interface WorkerHandle {
@@ -90,10 +96,23 @@ export function runWorkers(
     worker.on("error", onError);
     return worker;
   };
-  const scrapeWorker = make<ScrapeJobData, ScrapeUrlResult>(SCRAPE_QUEUE, opts.scrape);
-  const crawlWorker = make<CrawlPageJobData, CrawlPageJobData[]>(
+  const scrapeWorker = make<ScrapeWireData, ScrapeUrlResult>(
+    SCRAPE_QUEUE,
+    async (data) =>
+      opts.scrape({
+        ...data,
+        options: openSession<ScrapeJobData["options"]>(data.options, opts.sessionCipher),
+      }),
+  );
+  const crawlWorker = make<CrawlPageWireData, CrawlPageJobData[]>(
     CRAWL_QUEUE,
-    opts.crawlPage,
+    async (data) => {
+      const children = await opts.crawlPage(
+        openSession<CrawlPageJobData>(data, opts.sessionCipher),
+      );
+      // The return value is stored in Redis too; the producer re-adds the session.
+      return children.map(({ storageState: _session, ...child }) => child);
+    },
   );
   const extractWorker = make<ExtractJobData, ExtractResult>(EXTRACT_QUEUE, opts.extract);
   const workers = [scrapeWorker, crawlWorker, extractWorker];
