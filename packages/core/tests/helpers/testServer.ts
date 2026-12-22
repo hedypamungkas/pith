@@ -26,13 +26,16 @@ export interface TestServerHandle {
   close: () => Promise<void>;
 }
 
+// Listens on 127.0.0.1, not on every interface: macOS can give an all-interfaces
+// listener a port that another program already holds on 127.0.0.1, and requests
+// to 127.0.0.1 then reach that program.
 export async function startTestHtmlServer(): Promise<TestServerHandle> {
   const server: Server = createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(SAMPLE_HTML);
   });
 
-  await new Promise<void>((resolve) => server.listen(0, resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
 
   return {
@@ -69,7 +72,7 @@ export async function startJsRenderTestServer(): Promise<TestServerHandle> {
     res.end(JS_SHELL_HTML);
   });
 
-  await new Promise<void>((resolve) => server.listen(0, resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
 
   return {

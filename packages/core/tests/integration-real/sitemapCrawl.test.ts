@@ -31,7 +31,7 @@ beforeAll(async () => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(`<main><p>${"word ".repeat(80)}</p></main>`);
   });
-  await new Promise<void>((resolve) => server.listen(0, resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(async () => {

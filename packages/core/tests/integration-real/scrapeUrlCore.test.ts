@@ -102,7 +102,7 @@ describe("scrapeUrlCore (tier escalation + budget)", () => {
     let status = 503;
     const headers: Record<string, string> = { "content-type": "text/html" };
     const server = createServer((_req, res) => void res.writeHead(status, headers).end("x"));
-    await new Promise<void>((resolve) => server.listen(0, resolve));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
     const retryable = (url: string) =>
       scrapeUrlCore(url).then(
@@ -135,7 +135,7 @@ describe("scrapeUrlCore (tier escalation + budget)", () => {
       res.writeHead(++requests <= 2 ? 503 : 200, { "content-type": "text/html" });
       res.end(`<main><p>${"word ".repeat(80)}</p></main>`);
     });
-    await new Promise<void>((resolve) => server.listen(0, resolve));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
       const { port } = server.address() as AddressInfo;
       const handle = await createEngine().crawl(`http://127.0.0.1:${port}/`, { maxDepth: 0 });

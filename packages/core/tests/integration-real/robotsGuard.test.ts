@@ -15,7 +15,7 @@ import { ROBOTS_USER_AGENT_TOKEN } from "../../src/fetch/userAgent.js";
 
 function listen(server: Server): Promise<string> {
   return new Promise((resolve) => {
-    server.listen(0, () => {
+    server.listen(0, "127.0.0.1", () => {
       const { port } = server.address() as AddressInfo;
       resolve(`http://127.0.0.1:${port}`);
     });
