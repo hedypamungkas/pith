@@ -66,7 +66,11 @@ const { data, confidence, citations, flaggedFields } = await backend.extract(
 // HTTP
 import { createEngine } from "@use-pith/core";
 import { createServer } from "@use-pith/core/http";
-const app = await createServer({ engine: createEngine() });
+const app = await createServer({
+  engine: createEngine(),
+  auth: process.env.PITH_API_KEY,   // omit this line to run without authentication
+  maxConcurrentCrawls: 10,          // the default; more get a 429
+});
 await app.listen({ port: 3000, host: "127.0.0.1" });
 
 // MCP
@@ -74,6 +78,8 @@ import { buildMcpServer } from "@use-pith/core/mcp";
 const server = await buildMcpServer({ engine: createEngine() });
 // …connect the SDK's StreamableHTTPServerTransport (see examples/mcp/)
 ```
+
+With `auth` set, every route except `/health` needs the token as `Authorization: Bearer <token>` or `x-api-key: <token>`. `auth` can also be a function `(token) => boolean | Promise<boolean>`. An empty or undefined `auth` throws at startup, so a missing environment variable cannot leave the server open.
 
 ### Use it from any MCP client (e.g. Claude Desktop)
 

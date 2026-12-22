@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool. OpenAPI documented it, but it was ignored. Without it every call still fetches.
 - `@use-pith/core/mcp`: `max_length` and `start_index` on `scrape` and `get_crawl_results`.
   The reply has `total_length` and `next_start_index`.
+- `@use-pith/core/http`: optional token authentication through `createServer({ auth })`.
+  It takes a shared token or a function that checks one, and covers every route except
+  `/health`. The server stays open by default.
 
 ### Changed
 
@@ -47,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   jsdom 30 needs these versions, and importing `@use-pith/core` on Node 18 or 20 crashes.
   The published 0.1.2 uses jsdom 24 and is not affected. CI now also tests Node 26 and
   the oldest supported release.
+- `@use-pith/core/http`: at most 10 crawls started over HTTP run at once; more get a 429.
+  Change the limit with `createServer({ maxConcurrentCrawls })`.
 
 - `@use-pith/adapters-bullmq`: `storageState` is now encrypted in job data. Queueing an
   authenticated scrape or crawl requires the new `sessionCipher` option on
