@@ -74,11 +74,10 @@ Key choices:
   delivers at-least-once, and the crawl-page processor's `getPageStatus`
   idempotency gate makes a redelivered, **already-finalized** page a no-op
   (returns `[]`) — no re-scrape, no re-bill. A crash _before_ finalization
-  re-processes the page; and a crash in the narrow window between
-  `markPageSuccess` and the result return can orphan discovered children (the
-  producer learns of children only via the return value, so a dropped result
-  leaves them pending in the store with the crawl stuck "running"). That window
-  is documented, not yet reconciled — see Revisit if.
+  re-processes the page. A crash in the narrow window between `markPageSuccess`
+  and the result return drops the list of discovered children; the crawl driver
+  recovers them by re-reading pending pages from `CrawlStateStore` once its
+  frontier is empty (added after this ADR was first accepted).
 
 ## Consequences
 
@@ -121,8 +120,5 @@ Key choices:
   `CrawlKickoffOptions`).
 - Result payloads exceed the bounded `removeOnComplete` budget — then revisit
   whether scrape/extract results should bypass `waitUntilFinished` storage.
-- The crash-in-the-finalize-window orphan-children case needs closing — e.g. the
-  producer reconciling pending pages from `CrawlStateStore` after each drain
-  batch, or the worker re-emitting children on redelivery. Until then, a worker
-  killed between `markPageSuccess` and the result return yields a stuck "running"
-  crawl requiring manual resume.
+- The producer process itself dies mid-crawl. Nothing drives the remaining pages
+  then, so the crawl stays "running" until a host resumes it.

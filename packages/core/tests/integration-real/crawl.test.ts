@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   startCrawlTestSite,
+  startMixedOutcomeTestSite,
   type CrawlTestSiteHandle,
 } from "../helpers/crawlTestSite.js";
 
@@ -10,7 +11,7 @@ vi.mock("../../src/fetch/ssrfGuard.js", async (importOriginal) => {
   return { ...actual, assertPublicHost: vi.fn().mockResolvedValue(undefined) };
 });
 
-import { createEngine } from "../../src/index.js";
+import { createEngine, createRobotsResolver } from "../../src/index.js";
 
 describe("createEngine crawl (in-process)", () => {
   let site: CrawlTestSiteHandle;
@@ -44,5 +45,26 @@ describe("createEngine crawl (in-process)", () => {
     });
     const status = await handle.wait();
     expect(status.pagesTotal).toBe(2);
+  }, 30_000);
+
+  it("finishes when child pages are robots-blocked or too thin", async () => {
+    const mixed = await startMixedOutcomeTestSite();
+    try {
+      const engine = createEngine({ robotsResolver: createRobotsResolver() });
+      const handle = await engine.crawl(`${mixed.url}/`, { maxDepth: 1, maxPages: 10 });
+      const status = await handle.wait();
+      expect(status).toMatchObject({ status: "partial", pagesTotal: 4, pagesPending: 0 });
+
+      const pages = await engine.ports.crawlStateStore.listPages(handle.crawlId);
+      const byPath = new Map(pages.map((p) => [new URL(p.url).pathname, p]));
+      expect(byPath.get("/private/x")).toMatchObject({
+        status: "failed",
+        lastError: expect.stringContaining("robots.txt"),
+      });
+      // /ok comes after both problem pages, so it proves the crawl carried on.
+      expect(byPath.get("/ok")?.status).toBe("success");
+    } finally {
+      await mixed.close();
+    }
   }, 30_000);
 });
