@@ -107,14 +107,11 @@ export class OpenAiCompatibleExtractionAdapter implements ExtractionBackend {
     // certain. An uncited field defaults to an empty quote, which
     // citationVerifier always treats as unverified.
     for (const field of Object.keys(input.data)) {
-      if (!(field in confidence)) {
-        confidence[field] = 0;
-      }
+      confidence[field] = scoreOrZero(confidence[field]);
       const claimed = rawCitations[field];
       citations[field] = {
         quote: typeof claimed?.quote === "string" ? claimed.quote : "",
-        supportScore:
-          typeof claimed?.supportScore === "number" ? claimed.supportScore : 0,
+        supportScore: scoreOrZero(claimed?.supportScore),
       };
     }
 
@@ -125,6 +122,12 @@ export class OpenAiCompatibleExtractionAdapter implements ExtractionBackend {
       model: this.model,
     };
   }
+}
+
+/** A score outside the 0-1 contract ("high", 95) says nothing about certainty,
+ * and would slip past the `< threshold` flagging check, so it counts as none. */
+function scoreOrZero(value: unknown): number {
+  return typeof value === "number" && value >= 0 && value <= 1 ? value : 0;
 }
 
 function fieldNames(callerSchema: Record<string, unknown>): string[] {

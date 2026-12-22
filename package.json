@@ -23,6 +23,7 @@
     "test:integration:real": "vitest run --project integration-real",
     "test:integration:nock": "vitest run --project integration-nock",
     "test:accuracy": "vitest run --project accuracy",
+    "benchmark:live": "PITH_LIVE_BENCHMARK=1 vitest run --project live",
     "prepublishOnly": "npm run build && npm run test:smoke && npm run typecheck && npm run lint"
   },
   "devDependencies": {
