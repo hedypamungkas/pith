@@ -33,7 +33,7 @@ Every host concern is an injectable port with an in-memory / no-op default. `cre
 | `crawlStateStore` | crawl jobs/pages state machine; `maxPages` + dedup under a serialized section | `InMemoryCrawlStateStore` (full state machine + mutex)             | Postgres `crawl_jobs`/`crawl_pages`                       |
 | `contentStore`    | page-content blobs                                                            | `InMemoryContentStore`                                             | MinIO/S3                                                  |
 | `queue`           | scrape/crawl-page/extract jobs                                                | throwing placeholder (`createEngine` supplies `InProcessJobQueue`) | BullMQ                                                    |
-| `robotsResolver`  | `robots.txt` compliance                                                       | `createRobotsResolver()` (fetches robots.txt, fails open)          | any `RobotsResolver`                                      |
+| `robotsResolver`  | `robots.txt` compliance                                                       | `createRobotsResolver()` + `createRobotsHints()` (fails open)       | any `RobotsResolver`                                      |
 | `freshnessCache`  | stale-while-revalidate scrape cache; monotonic tier tightening                | `InMemoryFreshnessCache` (full tightening mutex)                   | Postgres metadata + object-store body                     |
 | `clock`           | `now`, for testable time math                                                 | `() => new Date()`                                                 | —                                                         |
 

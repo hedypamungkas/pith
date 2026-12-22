@@ -22,6 +22,7 @@ import {
   type CrawlHandle,
   type CrawlKickoffOptions,
 } from "./crawl/pureCrawler.js";
+import { HostPacer } from "./crawl/hostPacer.js";
 import type { StorageState } from "./types.js";
 import { composeFreshness } from "./freshness/composeFreshness.js";
 import {
@@ -37,7 +38,12 @@ export interface EngineOptions extends Partial<CorePorts> {
   /** Freshness tier catalog used when a scrape opts in via `freshnessTier`.
    * Defaults to `DEFAULT_TIER_CATALOG` (news/standard). */
   freshnessTierCatalog?: FreshnessTierCatalog;
+  /** Most crawl pages requested at once from one host, across all crawls of this
+   *  engine. Default {@link DEFAULT_MAX_CRAWL_PAGES_PER_HOST}. */
+  maxCrawlPagesPerHost?: number;
 }
+
+export const DEFAULT_MAX_CRAWL_PAGES_PER_HOST = 4;
 
 export interface ExtractOptions {
   budgetCents?: number;
@@ -201,6 +207,8 @@ export function createEngine(options: EngineOptions = {}): Engine {
     snapshotStore: ports.snapshotStore,
     costRecorder: ports.costRecorder,
     queue: ports.queue,
+    pacer: new HostPacer(options.maxCrawlPagesPerHost ?? DEFAULT_MAX_CRAWL_PAGES_PER_HOST),
+    crawlDelayMs: ports.robotsResolver.crawlDelayMs?.bind(ports.robotsResolver),
   });
   const crawl = async (url: string, opts: CrawlOptions = {}): Promise<CrawlHandle> => {
     const bounds: CrawlKickoffOptions = {

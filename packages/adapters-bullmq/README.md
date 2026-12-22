@@ -74,6 +74,13 @@ await workers.close();
 - **Concurrency.** `BullMqJobQueue`'s `concurrency` is the crawl drain's batch
   width; set it to match `runWorkers`' `concurrency` so the producer keeps the
   workers fed. (Scrape/extract are single awaits and ignore it.)
+- **Retries.** A crawl-page job that fails for an infrastructure reason is tried 3
+  times, pausing about 1 s and then 2 s. Change this with `attempts` and `backoffMs`;
+  raise `waitTimeoutMs` too if the attempts need longer. Scrape and extract jobs run
+  once.
+- **Per-host limit.** The engine requests at most 4 crawl pages of one host at a time,
+  even with a higher `concurrency`. Change it with
+  `createEngine({ maxCrawlPagesPerHost })`.
 - **Crash/resume.** BullMQ delivers at-least-once; the crawl-page processor's
   `getPageStatus` gate makes a redelivered, **already-finalized** page a no-op —
   so a worker that crashed _after_ finalizing a page is safe to re-drive (no

@@ -14,7 +14,9 @@ import type {
   CostRecorder,
   SnapshotStore,
   JobQueue,
+  RobotsResolver,
 } from "../ports/corePorts.js";
+import type { HostPacer } from "./hostPacer.js";
 import type { CrawlBounds, CrawlPageJobData, CrawlStatus } from "./types.js";
 import type { StorageState } from "../types.js";
 
@@ -40,6 +42,10 @@ export interface CrawlProcessorDeps {
 /** {@link CrawlProcessorDeps} plus the queue the drain loop drives. */
 export interface PureCrawlerDeps extends CrawlProcessorDeps {
   queue: JobQueue;
+  /** Limits and spaces out page jobs per host. Omit for no per-host limit. */
+  pacer?: HostPacer;
+  /** See `RobotsResolver.crawlDelayMs`. Only used together with `pacer`. */
+  crawlDelayMs?: RobotsResolver["crawlDelayMs"];
 }
 
 export interface CrawlKickoffOptions extends CrawlBounds {
@@ -229,8 +235,22 @@ function drainBatchSize(concurrency: number | undefined): number {
   return n >= 1 ? n : 1;
 }
 export function pureCrawler(deps: PureCrawlerDeps) {
-  const { stateStore, queue } = deps;
+  const { stateStore, queue, pacer, crawlDelayMs } = deps;
   const processPage = createCrawlPageProcessor(deps);
+
+  /** Queue one page job once its host may be requested again. */
+  async function drivePage(data: CrawlPageJobData): Promise<CrawlPageJobData[]> {
+    if (!pacer || !URL.canParse(data.url)) return queue.addCrawlPage(data);
+    let delayMs = 0;
+    if (!data.ignoreRobotsTxt) {
+      try {
+        delayMs = (await crawlDelayMs?.(data.url)) ?? 0;
+      } catch {
+        /* a delay hint must never fail a page */
+      }
+    }
+    return pacer.run(new URL(data.url).host, delayMs, () => queue.addCrawlPage(data));
+  }
 
   /** Record a page whose job the queue gave up on. Only a still-pending page is
    *  touched: the job may have stored its outcome before it rejected. */
@@ -280,9 +300,7 @@ export function pureCrawler(deps: PureCrawlerDeps) {
           while (pending.length > 0) {
             const batch = pending.splice(0, n);
             for (const data of batch) driven.add(data.pageId);
-            const settled = await Promise.allSettled(
-              batch.map((data) => queue.addCrawlPage(data)),
-            );
+            const settled = await Promise.allSettled(batch.map(drivePage));
             for (const [i, result] of settled.entries()) {
               if (result.status === "fulfilled") {
                 pending.push(...result.value);

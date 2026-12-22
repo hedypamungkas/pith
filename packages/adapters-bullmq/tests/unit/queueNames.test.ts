@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { crawlRetryOptions } from "../../src/bullMqJobQueue.js";
 import {
   SCRAPE_QUEUE,
   CRAWL_QUEUE,
@@ -22,6 +23,20 @@ describe("queue names (producer ↔ worker agreement)", () => {
 
   it("the job names are distinct within their single-purpose queues", () => {
     expect(new Set([SCRAPE_JOB, CRAWL_JOB, EXTRACT_JOB]).size).toBe(3);
+  });
+});
+
+describe("crawlRetryOptions", () => {
+  it("defaults to 3 attempts with exponential backoff, and never goes below 1", () => {
+    expect(crawlRetryOptions({})).toMatchObject({
+      attempts: 3,
+      backoff: { type: "exponential", delay: 1000 },
+    });
+    expect(crawlRetryOptions({ attempts: 5, backoffMs: 50 })).toMatchObject({
+      attempts: 5,
+      backoff: { delay: 50 },
+    });
+    for (const attempts of [0, -1, NaN]) expect(crawlRetryOptions({ attempts }).attempts).toBe(1);
   });
 });
 
