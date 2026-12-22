@@ -46,6 +46,18 @@ describe("@use-pith/core/mcp", () => {
     expect(result.content[0]!.text).toMatch(/extractionBackend|not configured/i);
   });
 
+  it("get_crawl_results returns a finished crawl's markdown", async () => {
+    const handle = await engine.crawl(htmlServer.url, { maxDepth: 0, maxPages: 1 });
+    await handle.wait();
+    const result = await callTool("get_crawl_results", { crawlId: handle.crawlId }, engine);
+    expect(result.isError).toBeFalsy();
+    const payload = result.structuredContent as { pages: Array<{ markdown: string }> };
+    expect(payload.pages[0]!.markdown).toContain("real content that should survive extraction");
+
+    const bad = await callTool("get_crawl_results", { crawlId: "nope" }, engine);
+    expect(bad.isError).toBe(true);
+  });
+
   it("callTool for an unknown name returns isError", async () => {
     const result = await callTool("nope", {}, engine);
     expect(result.isError).toBe(true);

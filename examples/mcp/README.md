@@ -1,6 +1,6 @@
 # Pith over MCP
 
-`@use-pith/core/mcp`'s `buildMcpServer({ engine })` returns a standard MCP server exposing five tools: `scrape`, `search`, `crawl`, `get_crawl_status`, `extract`. Connect it to any MCP transport.
+`@use-pith/core/mcp`'s `buildMcpServer({ engine })` returns a standard MCP server exposing six tools: `scrape`, `search`, `crawl`, `get_crawl_status`, `get_crawl_results`, `extract`. Connect it to any MCP transport.
 
 ## Stdio (recommended for desktop clients)
 
