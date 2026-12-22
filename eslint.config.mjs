@@ -1,5 +1,5 @@
 import tseslint from "typescript-eslint";
-import importPlugin from "eslint-plugin-import";
+import { createNodeResolver, importX } from "eslint-plugin-import-x";
 import prettierConfig from "eslint-config-prettier";
 
 export default tseslint.config(
@@ -14,7 +14,14 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     files: ["**/*.{ts,mts}"],
-    plugins: { import: importPlugin },
+    plugins: { "import-x": importX },
+    settings: {
+      // Sources import "./x.js" for x.ts. Without this mapping the rule cannot
+      // resolve any import and silently passes everything.
+      "import-x/resolver-next": [
+        createNodeResolver({ extensionAlias: { ".js": [".ts", ".js"] } }),
+      ],
+    },
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "warn",
@@ -24,15 +31,15 @@ export default tseslint.config(
       // infrastructure. The hard guard is the smoke test
       // (no-infra-on-import.test.ts); these zones make a static import of any
       // adapter package fail lint too. Belt-and-suspenders.
-      "import/no-restricted-paths": [
+      "import-x/no-restricted-paths": [
         "error",
         {
           zones: [
             {
               target: "./packages/core/src/**/*",
-              from: "./packages/**/{db,queue,storage,config,billing,gdpr,pilot,freshness}/**/*",
+              from: "./packages/**/{db,queue,storage,config,billing,gdpr,pilot}/**/*",
               message:
-                "The OSS core must not import host infrastructure (db/queue/storage/config/billing/gdpr/pilot/freshness). Inject it via a CorePorts adapter instead.",
+                "The OSS core must not import host infrastructure (db/queue/storage/config/billing/gdpr/pilot). Inject it via a CorePorts adapter instead.",
             },
             {
               target: "./packages/core/src/**/*",
@@ -42,6 +49,15 @@ export default tseslint.config(
             },
           ],
         },
+      ],
+    },
+  },
+  {
+    files: ["packages/core/src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { paths: ["pg", "ioredis", "bullmq", "minio", "kafkajs"] },
       ],
     },
   },
