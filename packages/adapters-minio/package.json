@@ -37,7 +37,7 @@
     "@use-pith/adapters-pg": { "optional": true, "reason": "Only MinioFreshnessCache needs a Postgres Queryable for its freshness_meta metadata; MinioContentStore/MinioSnapshotStore are pure-MinIO." }
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.10",
+    "@electric-sql/pglite": "^0.6.3",
     "@types/pg": "^8.23.1"
   },
   "main": "./dist/index.js",
