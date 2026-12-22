@@ -25,6 +25,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `release` workflow now publishes `@use-pith/adapters-bullmq` alongside core,
   adapters-pg, and adapters-minio.
+- `@use-pith/core`: `CrawlHandle.wait()` no longer rejects because of a page. A page
+  whose job fails is recorded as `failed` (with the reason in `lastError`) and the
+  crawl continues, ending as `partial` or `failed`. It still rejects if the state
+  store cannot be read or written.
+- `@use-pith/core`: `createEngine()` now obeys `robots.txt` by default, as documented.
+  Disallowed URLs throw `RobotsDisallowedError` (HTTP 502), or become failed pages in a
+  crawl. The engine fetches `/robots.txt` once per origin per hour, and a missing or
+  unreachable file allows everything. To opt out, set `ignoreRobotsTxt` (HTTP, MCP,
+  crawl, extract) or `skipRobotsCheck` (`scrape`) per call, or pass your own
+  `robotsResolver` to `createEngine()`.
+
+### Fixed
+
+- `@use-pith/core`: a crawl no longer stays `running` forever when a page is blocked
+  by `robots.txt`, is too thin for the static tier with no browser available, or hits
+  any other page-level error. Infrastructure errors are still rethrown by the
+  crawl-page processor, so queues such as BullMQ can retry the job first.
+  Child pages whose parent job's result was lost (for example a BullMQ worker killed
+  mid-job) are now picked up again instead of leaving the crawl stuck.
 
 ## [0.1.2] - 2026-07-27
 

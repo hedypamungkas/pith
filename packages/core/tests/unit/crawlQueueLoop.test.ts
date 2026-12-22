@@ -144,38 +144,110 @@ describe("pureCrawler drain loop (concurrency-parametrized queue)", () => {
     expect(status.status).toBe("complete");
   });
 
-  it("drains a whole batch before propagating failure (no orphaned sibling rejections)", async () => {
+  const bounds = {
+    maxDepth: 2,
+    maxPages: 20,
+    sameDomainOnly: true,
+    ignoreRobotsTxt: false,
+  };
+
+  it.each([1, 4])(
+    "records rejected page jobs as failed, keeps crawling and finalizes (concurrency %i)",
+    async (concurrency) => {
+      const ports = createNullPorts();
+      // Two siblings fail with an infrastructure error; the rest must still run.
+      const flakyScrape = (url: string): Promise<ScrapeUrlResult> =>
+        url.endsWith("/b") || url.endsWith("/c")
+          ? Promise.reject(new Error(`boom:${url}`))
+          : fakeScrape(url);
+      const deps = {
+        scrape: flakyScrape,
+        stateStore: ports.crawlStateStore,
+        contentStore: ports.contentStore,
+      };
+      const { queue } = makeConcurrentQueue(createCrawlPageProcessor(deps), concurrency);
+      const handle = await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds);
+      const status = await handle.wait();
+
+      // root, /a, /a/1, /a/2 succeed; /b and /c fail.
+      expect(status).toMatchObject({
+        status: "partial",
+        pagesTotal: 6,
+        pagesSucceeded: 4,
+        pagesFailed: 2,
+        pagesPending: 0,
+      });
+      const pages = await ports.crawlStateStore.listPages(handle.crawlId);
+      expect(pages.find((p) => p.url.endsWith("/b"))?.lastError).toMatch(/boom:/);
+    },
+  );
+
+  it("recovers children whose parent job rejected after inserting them", async () => {
     const ports = createNullPorts();
-    // Two sibling pages fail with a NON-terminal error in the same concurrent
-    // batch. A bare `Promise.all` would short-circuit on the first rejection and
-    // orphan the second as an unhandled rejection; `Promise.allSettled` drains
-    // both, then wait() rejects exactly once.
-    const flakyScrape = (url: string): Promise<ScrapeUrlResult> => {
-      if (url.endsWith("/b") || url.endsWith("/c")) {
-        return Promise.reject(new Error(`boom:${url}`));
-      }
-      return fakeScrape(url);
+    const store = ports.crawlStateStore;
+    vi.spyOn(store, "markPageSuccess").mockImplementationOnce(async () => {
+      throw new Error("connection reset");
+    });
+    const deps = { scrape: fakeScrape, stateStore: store, contentStore: ports.contentStore };
+    const { queue, addCrawlPage } = makeConcurrentQueue(createCrawlPageProcessor(deps), 4);
+    const status = await (
+      await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds)
+    ).wait();
+
+    // The root failed, but its 3 children and their 3 children were still crawled.
+    expect(status).toMatchObject({
+      status: "partial",
+      pagesTotal: 7,
+      pagesSucceeded: 6,
+      pagesFailed: 1,
+      pagesPending: 0,
+    });
+    expect(addCrawlPage).toHaveBeenCalledTimes(7);
+  });
+
+  it("recovers children when a redelivered job is a no-op (worker died after storing the page)", async () => {
+    const ports = createNullPorts();
+    const deps = {
+      scrape: fakeScrape,
+      stateStore: ports.crawlStateStore,
+      contentStore: ports.contentStore,
     };
-    const processor = createCrawlPageProcessor({
-      scrape: flakyScrape,
-      stateStore: ports.crawlStateStore,
-      contentStore: ports.contentStore,
-    });
-    const { queue } = makeConcurrentQueue(processor, 4);
-    const { crawl } = pureCrawler({
-      scrape: flakyScrape,
-      stateStore: ports.crawlStateStore,
-      contentStore: ports.contentStore,
-      queue,
-    });
-    const handle = await crawl("https://x.test/", {
-      maxDepth: 2,
-      maxPages: 20,
-      sameDomainOnly: true,
-      ignoreRobotsTxt: false,
-    });
-    // wait() rejects with one of the two failures; the other is drained, not
-    // orphaned (no unhandled rejection surfaced by the test runtime).
-    await expect(handle.wait()).rejects.toThrow(/boom:/);
+    const processor = createCrawlPageProcessor(deps);
+    let first = true;
+    const { queue } = makeConcurrentQueue(async (d) => {
+      if (first) {
+        first = false;
+        await processor(d); // result lost with the worker
+      }
+      return processor(d);
+    }, 1);
+    const status = await (
+      await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds)
+    ).wait();
+    expect(status).toMatchObject({ status: "complete", pagesTotal: 7, pagesSucceeded: 7 });
+  });
+
+  it("does not overwrite a success the job stored before it rejected", async () => {
+    const ports = createNullPorts();
+    const store = ports.crawlStateStore;
+    vi.spyOn(store, "finalizeCrawlIfDone").mockRejectedValueOnce(new Error("reset"));
+    const deps = { scrape: fakeScrape, stateStore: store, contentStore: ports.contentStore };
+    const { queue } = makeConcurrentQueue(createCrawlPageProcessor(deps), 1);
+    const status = await (
+      await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds)
+    ).wait();
+    expect(status).toMatchObject({ status: "complete", pagesSucceeded: 7 });
+  });
+
+  it("rejects wait() when the failure cannot be recorded in the state store", async () => {
+    const ports = createNullPorts();
+    const store = ports.crawlStateStore;
+    const down = () => Promise.reject(new Error("store down"));
+    vi.spyOn(store, "markCrawlRunning").mockImplementation(down);
+    vi.spyOn(store, "markPageFailed").mockImplementation(down);
+    const deps = { scrape: fakeScrape, stateStore: store, contentStore: ports.contentStore };
+    const { queue } = makeConcurrentQueue(createCrawlPageProcessor(deps), 1);
+    const handle = await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds);
+    await expect(handle.wait()).rejects.toThrow("store down");
   });
 });

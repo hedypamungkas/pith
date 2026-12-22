@@ -8,6 +8,7 @@ import type {
   JobQueue,
 } from "./corePorts.js";
 import { NotConfiguredError } from "../errors.js";
+import { createRobotsResolver } from "../fetch/robotsGuard.js";
 import type { ScrapeAttempt } from "../pricing.js";
 import type {
   CreateCrawlInput,
@@ -22,7 +23,8 @@ import type {
 /**
  * No-op / in-memory defaults for every port. `createEngine()` with no arguments
  * uses exactly these, so the engine runs with zero infrastructure out of the
- * box. The in-memory stores here are intentionally minimal and correct; their
+ * box. The one default that uses the network is `robotsResolver`: it fetches a
+ * site's robots.txt before the first scrape of that site. The in-memory stores here are intentionally minimal and correct; their
  * full semantics (serialized maxPages enforcement, LRU caps, TTL expiry, worker
  * resume) are fleshed out in spin-off step 5 as engine tests demand them.
  */
@@ -340,14 +342,6 @@ function unconfiguredJobQueue(): JobQueue {
   return { addScrape: boom, addCrawlPage: boom, addExtract: boom };
 }
 
-class AllowAllRobotsResolver {
-  isAllowed(_url: string): boolean {
-    // Placeholder default: the real robotsGuard (with SSRF-validated fetch +
-    // spec-compliant fail-open) ports in step 2 and becomes the default.
-    return true;
-  }
-}
-
 /** In-memory freshness cache with the source's monotonically-tightening upsert.
  *  `record` adopts the incoming tier only when it is STRICTER (smaller
  *  maxStalenessSeconds) than the stored row, so two concurrent scrapes of a new
@@ -419,7 +413,7 @@ export function createNullPorts(): CorePorts {
     crawlStateStore: new InMemoryCrawlStateStore(),
     contentStore: new InMemoryContentStore(),
     queue: unconfiguredJobQueue(),
-    robotsResolver: new AllowAllRobotsResolver(),
+    robotsResolver: createRobotsResolver(),
     freshnessCache: new InMemoryFreshnessCache(),
     clock: () => new Date(),
   };

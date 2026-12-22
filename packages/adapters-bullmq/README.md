@@ -77,9 +77,8 @@ await workers.close();
 - **Crash/resume.** BullMQ delivers at-least-once; the crawl-page processor's
   `getPageStatus` gate makes a redelivered, **already-finalized** page a no-op —
   so a worker that crashed _after_ finalizing a page is safe to re-drive (no
-  re-scrape, no re-bill). A crash _before_ finalization re-processes the page;
-  and a crash in the narrow window between `markPageSuccess` and the result
-  return can orphan discovered children (see ADR 0007).
+  re-scrape, no re-bill). A crash _before_ finalization re-processes the page.
+  Children whose parent's result was lost are picked up again from the state store.
 - **Worker connections.** BullMQ's blocking consumers (Worker, QueueEvents)
   require `maxRetriesPerRequest: null`; the adapter sets it when you pass
   connection options. Pass the host-owned connection (options or an `ioredis`
