@@ -124,7 +124,7 @@ export class PgCrawlStateStore implements CrawlStateStore {
     await this.client.query(
       `UPDATE crawl_pages
          SET status = 'success', request_id = $2, completed_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status NOT IN ('success', 'failed')`,
       [pageId, requestId],
     );
   }
@@ -137,7 +137,7 @@ export class PgCrawlStateStore implements CrawlStateStore {
     await this.client.query(
       `UPDATE crawl_pages
          SET status = 'failed', request_id = $2, last_error = $3, completed_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status NOT IN ('success', 'failed')`,
       [pageId, requestId, lastError ?? null],
     );
   }
@@ -223,9 +223,12 @@ export class PgCrawlStateStore implements CrawlStateStore {
     if (pages.length === 0) return [];
     return this.client.tx(async (q) => {
       // Serialize concurrent inserts for this crawl (the FOR UPDATE row lock).
-      await q.query(`SELECT id FROM crawl_jobs WHERE id = $1 FOR UPDATE`, [
-        crawlId,
-      ]);
+      const { rows: jobs } = await q.query<{ status: string }>(
+        `SELECT status FROM crawl_jobs WHERE id = $1 FOR UPDATE`,
+        [crawlId],
+      );
+      // A finished crawl takes no more pages; a late job may still try.
+      if (jobs[0] && !["queued", "running"].includes(jobs[0].status)) return [];
       const { rows: existing } = await q.query<{ url: string }>(
         `SELECT url FROM crawl_pages WHERE crawl_id = $1`,
         [crawlId],

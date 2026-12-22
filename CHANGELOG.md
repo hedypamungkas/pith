@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core/http`: every error reply has a stable `code`, such as `fetch_failed` or
   `robots_disallowed`. OpenAPI lists them. `createServer({ onError })` receives the original
   error for logging.
+- `@use-pith/core`, `@use-pith/adapters-pg`: robots.txt opt-outs can be recorded, as the
+  docs already claimed. Pass `robotsOverrideLog` to `createEngine()`; `PgRobotsOverrideLog`
+  writes to the new `robots_overrides` table, which `runMigrations()` creates. Nothing is
+  recorded by default.
 
 ### Changed
 
@@ -51,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exported request schemas are zod 4 types. Code that combines them with its own schemas
   needs zod 4 too. Validation error messages follow zod 4's wording and issue codes.
 - `@use-pith/core/mcp` no longer needs `zod-to-json-schema`; you can uninstall it.
+- `@use-pith/core`: crawl patterns now use minimatch 11. A path ending in `/`, such as
+  `/blog/`, no longer matches a pattern ending in an optional group, such as `/blog/?(x)` or
+  `/blog/*(x)`.
 - The `release` workflow now publishes `@use-pith/adapters-bullmq` alongside core,
   adapters-pg, and adapters-minio.
 - `@use-pith/core`: `CrawlHandle.wait()` no longer rejects because of a page. A page
@@ -95,6 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `@use-pith/core`, `@use-pith/adapters-pg`: a page job that finishes after the crawl gave
+  up on it no longer adds pages to the crawl or changes the page's outcome. Custom
+  `CrawlStateStore` implementations should follow the updated notes on `markPageSuccess`,
+  `markPageFailed` and `insertDiscoveredPages`.
 - `@use-pith/core`: a crawl no longer stays `running` forever when a page is blocked
   by `robots.txt`, is too thin for the static tier with no browser available, or hits
   any other page-level error. Infrastructure errors are still rethrown by the

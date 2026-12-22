@@ -37,5 +37,6 @@ export {
   createPgCrawlStateStore,
 } from "./crawlStateStore.js";
 export { PgCostRecorder, createPgCostRecorder } from "./costRecorder.js";
+export { PgRobotsOverrideLog, createPgRobotsOverrideLog } from "./robotsOverrideLog.js";
 export { PgSnapshotStore, createPgSnapshotStore } from "./snapshotStore.js";
 export { PgFreshnessCache, createPgFreshnessCache } from "./freshnessCache.js";

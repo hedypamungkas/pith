@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "bullmq": "^6.0.2",
-    "ioredis": "^5.11.1"
+    "ioredis": "^6.2.0"
   },
   "peerDependencies": {
     "@use-pith/core": "^0.1.0"
