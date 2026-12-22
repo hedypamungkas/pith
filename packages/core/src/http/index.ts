@@ -1,4 +1,5 @@
-import type { FastifyInstance, FastifyReply } from "fastify";
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Engine } from "../engine.js";
 import {
   handleScrapeRequest,
@@ -7,11 +8,44 @@ import {
   handleCrawlRequest,
   handleGetCrawlStatus,
   handleGetCrawlResults,
+  CrawlSlots,
   type HandlerResult,
 } from "../handlers/index.js";
 
+export const DEFAULT_MAX_CONCURRENT_CRAWLS = 10;
+
+/** Decides whether a request's token is valid. */
+export type TokenVerifier = (token: string) => boolean | Promise<boolean>;
+
 export interface HttpServerOptions {
   engine: Engine;
+  /** Require a token on every route except `/health`, sent as
+   *  `Authorization: Bearer <token>` or `x-api-key: <token>`. Pass the shared
+   *  token itself, or a function that checks it. Omit for no authentication (the
+   *  default). An empty or undefined value throws, so an unset environment
+   *  variable cannot leave the server open. */
+  auth?: string | TokenVerifier;
+  /** How many crawls started through this server may run at once; more are
+   *  refused with 429. Default {@link DEFAULT_MAX_CONCURRENT_CRAWLS}. Pass
+   *  `Infinity` for no limit. */
+  maxConcurrentCrawls?: number;
+}
+
+const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
+
+function tokenVerifier(auth: string | TokenVerifier | undefined): TokenVerifier {
+  if (typeof auth === "function") return auth;
+  if (!auth) {
+    throw new Error("createServer: `auth` is empty. Omit it to run without authentication.");
+  }
+  const expected = digest(auth);
+  return (token) => timingSafeEqual(digest(token), expected);
+}
+
+function requestToken(req: FastifyRequest): string | undefined {
+  const bearer = /^Bearer +(\S+) *$/i.exec(req.headers.authorization ?? "")?.[1];
+  const apiKey = req.headers["x-api-key"];
+  return bearer ?? (typeof apiKey === "string" && apiKey !== "" ? apiKey : undefined);
 }
 
 function statusFor(errorKind?: HandlerResult["errorKind"]): number {
@@ -32,15 +66,38 @@ function statusFor(errorKind?: HandlerResult["errorKind"]): number {
  * MCP face uses. Fastify is a dynamic import so the main `@use-pith/core` entry
  * never requires it (an SDK-only consumer installs nothing extra).
  *
- *   const app = await createServer({ engine });
+ *   const app = await createServer({ engine, auth: process.env.PITH_API_KEY });
  *   await app.listen({ port: 3000 });
  */
 export async function createServer(
   options: HttpServerOptions,
 ): Promise<FastifyInstance> {
   const { engine } = options;
+  const verify = "auth" in options ? tokenVerifier(options.auth) : undefined;
+  const crawlSlots = new CrawlSlots(
+    options.maxConcurrentCrawls ?? DEFAULT_MAX_CONCURRENT_CRAWLS,
+  );
   const Fastify = (await import("fastify")).default;
   const app: FastifyInstance = Fastify({ logger: false });
+
+  if (verify) {
+    app.addHook("onRequest", async (req, reply) => {
+      if (req.routeOptions.url === "/health") return;
+      const token = requestToken(req);
+      let valid = false;
+      try {
+        valid = token !== undefined && (await verify(token)) === true;
+      } catch {
+        return reply.code(503).send({ error: "Authentication is unavailable" });
+      }
+      if (!valid) {
+        return reply
+          .code(401)
+          .header("www-authenticate", "Bearer")
+          .send({ error: "Missing or invalid API key" });
+      }
+    });
+  }
 
   app.get("/health", async () => ({ status: "ok" }));
 
@@ -66,8 +123,8 @@ export async function createServer(
     send(reply, handleSearchRequest(req.body, engine)),
   );
   app.post("/v1/crawl", async (req, reply) => {
-    const r = await handleCrawlRequest(req.body, engine);
-    if ("error" in r) return reply.code(400).send(r);
+    const r = await handleCrawlRequest(req.body, engine, crawlSlots);
+    if ("error" in r) return reply.code(r.errorKind === "busy" ? 429 : 400).send(r);
     return reply.code(202).send(r);
   });
   app.get("/v1/crawl/:id", async (req, reply) => {

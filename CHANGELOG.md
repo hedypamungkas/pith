@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_crawl_results` tool return each page's URL, status and Markdown, 10 per call by
   default and 50 at most. Anyone who has a crawl id can read its results, so treat the id
   as a secret.
+- `@use-pith/core/http`: optional token authentication through `createServer({ auth })`.
+  It takes a shared token or a function that checks one, and covers every route except
+  `/health`. The server stays open by default.
 
 ### Changed
 
@@ -43,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   jsdom 30 needs these versions, and importing `@use-pith/core` on Node 18 or 20 crashes.
   The published 0.1.2 uses jsdom 24 and is not affected. CI now also tests Node 26 and
   the oldest supported release.
+- `@use-pith/core/http`: at most 10 crawls started over HTTP run at once; more get a 429.
+  Change the limit with `createServer({ maxConcurrentCrawls })`.
 
 - `@use-pith/adapters-bullmq`: `storageState` is now encrypted in job data. Queueing an
   authenticated scrape or crawl requires the new `sessionCipher` option on
