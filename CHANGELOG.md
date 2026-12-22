@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2 s. Change it with `createEngine({ maxCrawlPageAttempts })`; 1 turns it off. The new
   `ScrapeAllTiersFailedError.retryable` tells SDK callers the same. Single scrapes are not
   retried.
+- `@use-pith/core/http`: every error reply has a stable `code`, such as `fetch_failed` or
+  `robots_disallowed`. OpenAPI lists them. `createServer({ onError })` receives the original
+  error for logging.
 
 ### Changed
 
@@ -51,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crawl continues, ending as `partial` or `failed`. It still rejects if the state
   store cannot be read or written.
 - `@use-pith/core`: `createEngine()` now obeys `robots.txt` by default, as documented.
-  Disallowed URLs throw `RobotsDisallowedError` (HTTP 502), or become failed pages in a
+  Disallowed URLs throw `RobotsDisallowedError` (HTTP 403), or become failed pages in a
   crawl. The engine fetches `/robots.txt` once per origin per hour, and a missing or
   unreachable file allows everything. To opt out, set `ignoreRobotsTxt` (HTTP, MCP,
   crawl, extract) or `skipRobotsCheck` (`scrape`) per call, or pass your own
@@ -82,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (up to 10 seconds) and request at most 4 pages of one host at a time per engine. Change
   the limit with `createEngine({ maxCrawlPagesPerHost })`. `ignoreRobotsTxt` also turns the
   delay off.
+- `@use-pith/core`: HTTP and MCP errors from scrape, extract and search no longer repeat raw
+  internal or backend messages. Use `code` over HTTP, and `onError` to log the details.
+- `@use-pith/core/http`: a URL that robots.txt disallows now gives 403 instead of 502.
 
 ### Fixed
 
