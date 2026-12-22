@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { extractLinks } from "./linkExtractor.js";
+import { extractLinks, resolveInBounds } from "./linkExtractor.js";
 import { objectKeyForCrawlPage } from "./crawlPageContentStore.js";
 import {
   RobotsDisallowedError,
   ScrapeAllTiersFailedError,
   type ScrapeUrlResult,
 } from "../scrape/scrapeUrlCore.js";
+import { collectSitemapUrls } from "./sitemap.js";
 import { BlockedHostError } from "../fetch/ssrfGuard.js";
 import { StaticFetchError } from "../fetch/staticFetcher.js";
 import type {
@@ -46,9 +47,17 @@ export interface PureCrawlerDeps extends CrawlProcessorDeps {
   pacer?: HostPacer;
   /** See `RobotsResolver.crawlDelayMs`. Only used together with `pacer`. */
   crawlDelayMs?: RobotsResolver["crawlDelayMs"];
+  /** See `RobotsResolver.sitemaps`. */
+  sitemaps?: RobotsResolver["sitemaps"];
 }
 
+/** Pages inserted per call when seeding, to stay within database parameter limits. */
+const SEED_BATCH = 1000;
+
 export interface CrawlKickoffOptions extends CrawlBounds {
+  /** Also start from the pages in the site's sitemaps, as if the root page linked
+   *  to them. They count towards `maxPages`. Default false. */
+  sitemap?: boolean;
   apiKeyId?: number;
   authSessionId?: string;
   storageState?: StorageState;
@@ -252,6 +261,37 @@ export function pureCrawler(deps: PureCrawlerDeps) {
     return pacer.run(new URL(data.url).host, delayMs, () => queue.addCrawlPage(data));
   }
 
+  /** Insert the site's sitemap pages at depth 1 and return their jobs. */
+  async function seedFromSitemaps(rootJob: CrawlPageJobData): Promise<CrawlPageJobData[]> {
+    const { crawlId, url: rootUrl, maxPages } = rootJob;
+    if (rootJob.maxDepth < 1 || !URL.canParse(rootUrl)) return [];
+    let listed: string[] = [];
+    try {
+      listed = (await deps.sitemaps?.(rootUrl)) ?? [];
+    } catch {
+      /* fall back to the usual location */
+    }
+    const root = resolveInBounds(rootUrl, rootUrl, { sameDomainOnly: true });
+    const urls = await collectSitemapUrls(
+      listed.length > 0 ? listed : [new URL("/sitemap.xml", rootUrl).href],
+      maxPages - 1, // the root page takes one
+      (location) => {
+        const url = URL.canParse(location) ? resolveInBounds(location, rootUrl, rootJob) : null;
+        return url === root ? null : url;
+      },
+    );
+    const jobs: CrawlPageJobData[] = [];
+    for (let i = 0; i < urls.length; i += SEED_BATCH) {
+      const inserted = await stateStore.insertDiscoveredPages(
+        crawlId,
+        maxPages,
+        urls.slice(i, i + SEED_BATCH).map((url) => ({ url, depth: 1 })),
+      );
+      jobs.push(...inserted.map((p) => ({ ...rootJob, pageId: p.id, url: p.url, depth: 1 })));
+    }
+    return jobs;
+  }
+
   /** Record a page whose job the queue gave up on. Only a still-pending page is
    *  touched: the job may have stored its outcome before it rejected. */
   async function failPendingPage(pageId: number, reason: unknown): Promise<void> {
@@ -296,6 +336,8 @@ export function pureCrawler(deps: PureCrawlerDeps) {
         const n = drainBatchSize(queue.concurrency);
         const pending: CrawlPageJobData[] = [rootJob];
         const driven = new Set<number>();
+        // Before the root runs, so that its links cannot take all of maxPages.
+        if (opts.sitemap) pending.push(...(await seedFromSitemaps(rootJob)));
         for (;;) {
           while (pending.length > 0) {
             const batch = pending.splice(0, n);

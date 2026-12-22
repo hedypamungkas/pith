@@ -57,6 +57,8 @@ export interface CrawlOptions {
   includePatterns?: string[];
   excludePatterns?: string[];
   ignoreRobotsTxt?: boolean;
+  /** Also start from the pages in the site's sitemaps. Default false. */
+  sitemap?: boolean;
   apiKeyId?: number;
   authSessionId?: string;
   storageState?: StorageState;
@@ -209,6 +211,7 @@ export function createEngine(options: EngineOptions = {}): Engine {
     queue: ports.queue,
     pacer: new HostPacer(options.maxCrawlPagesPerHost ?? DEFAULT_MAX_CRAWL_PAGES_PER_HOST),
     crawlDelayMs: ports.robotsResolver.crawlDelayMs?.bind(ports.robotsResolver),
+    sitemaps: ports.robotsResolver.sitemaps?.bind(ports.robotsResolver),
   });
   const crawl = async (url: string, opts: CrawlOptions = {}): Promise<CrawlHandle> => {
     const bounds: CrawlKickoffOptions = {
@@ -218,6 +221,7 @@ export function createEngine(options: EngineOptions = {}): Engine {
       includePatterns: opts.includePatterns,
       excludePatterns: opts.excludePatterns,
       ignoreRobotsTxt: opts.ignoreRobotsTxt ?? false,
+      sitemap: opts.sitemap ?? false,
       apiKeyId: opts.apiKeyId,
       authSessionId: opts.authSessionId,
       storageState: opts.storageState,

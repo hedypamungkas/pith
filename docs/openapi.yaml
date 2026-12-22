@@ -509,6 +509,13 @@ components:
           type: boolean
           default: false
           description: Applies to every page this crawl discovers, not just the root.
+        sitemap:
+          type: boolean
+          default: false
+          description: >
+            Also start from the pages in the site's sitemaps, as if the root
+            page linked to them. They count towards maxPages, and need a
+            maxDepth of at least 1.
 
     CrawlStatus:
       type: object
