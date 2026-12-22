@@ -4,7 +4,7 @@ Thanks for considering a contribution. Pith is an open-source web-for-LLMs engin
 
 ## Quick rules (enforced in CI)
 
-- **No infrastructure on import.** Code under `packages/core/src/**` must not import `pg`, `ioredis`, `bullmq`, `minio`, `kafkajs`, or anything that constructs an infra client at load time. The `test:smoke` gate and the `import/no-restricted-paths` lint rule enforce this. Host concerns go behind a port (see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)).
+- **No infrastructure on import.** Code under `packages/core/src/**` must not import `pg`, `ioredis`, `bullmq`, `minio`, `kafkajs`, or anything that constructs an infra client at load time. The `test:smoke` gate and the `import-x/no-restricted-paths` and `no-restricted-imports` lint rules enforce this. Host concerns go behind a port (see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)).
 - **Test-first.** New core modules land with their unit test. The 5-project Vitest matrix must stay green, **key-free**, on every PR.
 - **No secrets, no real crawled HTML.** Scrub fixtures for PII and use synthetic HTML. This repo has a fresh git history precisely so no `.env` or production body ever enters the log — keep it that way. `gitleaks` runs on every push/PR.
 
