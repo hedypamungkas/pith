@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   startJsRenderTestServer,
@@ -14,7 +16,8 @@ vi.mock("../../src/fetch/ssrfGuard.js", async (importOriginal) => {
   return { ...actual, assertPublicHost: vi.fn().mockResolvedValue(undefined) };
 });
 
-import { scrapeUrlCore } from "../../src/scrape/scrapeUrlCore.js";
+import { createEngine } from "../../src/engine.js";
+import { scrapeUrlCore, ScrapeAllTiersFailedError } from "../../src/scrape/scrapeUrlCore.js";
 import { launchBrowser, closeBrowser } from "../../src/fetch/headlessFetcher.js";
 
 describe("scrapeUrlCore (tier escalation + budget)", () => {
@@ -94,4 +97,53 @@ describe("scrapeUrlCore (tier escalation + budget)", () => {
     expect(result.budgetDegradation?.skippedTier).toBe("headless");
     expect(result.budgetDegradation?.budgetCents).toBe(5);
   });
+
+  it("marks only temporary failures as retryable", async () => {
+    let status = 503;
+    const headers: Record<string, string> = { "content-type": "text/html" };
+    const server = createServer((_req, res) => void res.writeHead(status, headers).end("x"));
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const { port } = server.address() as AddressInfo;
+    const retryable = (url: string) =>
+      scrapeUrlCore(url).then(
+        () => "no error",
+        (err: unknown) => (err instanceof ScrapeAllTiersFailedError ? err.retryable : err),
+      );
+    try {
+      for (status of [429, 502, 503, 504]) {
+        expect(await retryable(`http://127.0.0.1:${port}/`), `${status}`).toBe(true);
+      }
+      for (status of [403, 404, 500]) {
+        expect(await retryable(`http://127.0.0.1:${port}/`), `${status}`).toBe(false);
+      }
+      expect(await retryable(`https://127.0.0.1:${port}/`), "TLS error").toBe(false);
+      status = 200;
+      headers["content-type"] = "application/zip";
+      expect(await retryable(`http://127.0.0.1:${port}/`), "content type").toBe(false);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+    expect(await retryable(`http://127.0.0.1:${port}/`), "connection refused").toBe(true);
+  }, 60_000);
+
+  it("retries a page of a crawl that first answers 503", async () => {
+    let requests = 0;
+    const server = createServer((req, res) => {
+      if (req.url === "/robots.txt") return void res.writeHead(404).end();
+      // Both tiers of the first attempt fail.
+      res.writeHead(++requests <= 2 ? 503 : 200, { "content-type": "text/html" });
+      res.end(`<main><p>${"word ".repeat(80)}</p></main>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const handle = await createEngine().crawl(`http://127.0.0.1:${port}/`, { maxDepth: 0 });
+      expect(await handle.wait()).toMatchObject({ status: "complete", pagesSucceeded: 1 });
+      expect(requests).toBe(3);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, 60_000);
 });

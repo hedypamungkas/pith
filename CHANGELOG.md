@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: crawls can also start from a site's sitemaps with `sitemap: true` (SDK,
   HTTP and MCP). It uses the sitemaps listed in robots.txt, or `/sitemap.xml`. Off by
   default.
+- `@use-pith/core`: crawls retry a page that fails for a temporary reason (a timeout, a
+  connection error, or a 429, 502, 503 or 504 response) up to 2 times, after about 1 s and
+  2 s. Change it with `createEngine({ maxCrawlPageAttempts })`; 1 turns it off. The new
+  `ScrapeAllTiersFailedError.retryable` tells SDK callers the same. Single scrapes are not
+  retried.
 
 ### Changed
 
@@ -57,15 +62,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the oldest supported release.
 - `@use-pith/core/http`: at most 10 crawls started over HTTP run at once; more get a 429.
   Change the limit with `createServer({ maxConcurrentCrawls })`.
-
 - `@use-pith/adapters-bullmq`: `storageState` is now encrypted in job data. Queueing an
   authenticated scrape or crawl requires the new `sessionCipher` option on
-  `BullMqJobQueue` and `runWorkers`; without it the job is refused. If you queued authenticated
-  jobs with an earlier build, upgrade the workers first, then clear the finished jobs
-  that BullMQ still retains.
+  `BullMqJobQueue` and `runWorkers`; without it the job is refused. Jobs that an earlier build
+  queued still run on upgraded workers, but Redis keeps their unencrypted session until
+  the job is removed. After upgrading the workers and then the producers, let the queues
+  drain and call `queue.clean(0, 0, "completed")` and `queue.clean(0, 0, "failed")` on the
+  BullMQ queues `pith-scrape` and `pith-crawl`.
 - `@use-pith/core`: the user agent now links to the project's repository.
-- `@use-pith/core/mcp`: smaller replies. The server sends each result once, as JSON text,
-  and no longer repeats it in `structuredContent` (`callTool()` still returns both). MCP
+- **Breaking for MCP clients that read `structuredContent`** (`@use-pith/core/mcp`): parse
+  the text content instead. The server sends each result once, as JSON text, and
+  no tool declares an `outputSchema`. `callTool()` still returns both. MCP
   `scrape` no longer includes `text`, which repeats the Markdown. Markdown is cut at 50,000
   characters for `scrape` and 5,000 per page for `get_crawl_results` unless you set
   `max_length`.
