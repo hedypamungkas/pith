@@ -51,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Raised minimum versions, so an install no longer accepts releases with known security
+  advisories: `@use-pith/core` now needs `@modelcontextprotocol/sdk` 1.32.0 and, on fastify 5,
+  `fastify` 5.12.6, if you use those optional peers. `@use-pith/adapters-bullmq` needs
+  `bullmq` 6.7.1.
 - `@use-pith/core`: crawl patterns now use minimatch 11. A path ending in `/`, such as
   `/blog/`, no longer matches a pattern ending in an optional group, such as `/blog/?(x)` or
   `/blog/*(x)`.
