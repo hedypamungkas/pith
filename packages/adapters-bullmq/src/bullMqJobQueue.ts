@@ -1,4 +1,4 @@
-import { Queue, QueueEvents } from "bullmq";
+import { Queue, QueueEvents, type BackoffOptions } from "bullmq";
 import type {
   JobQueue,
   ScrapeJobData,
@@ -40,6 +40,24 @@ export type CrawlPageWireData = Sealed<CrawlPageJobData>;
  */
 export const DEFAULT_WAIT_TIMEOUT_MS = 120_000;
 
+export const DEFAULT_CRAWL_ATTEMPTS = 3;
+export const DEFAULT_CRAWL_BACKOFF_MS = 1_000;
+
+/** Retry options for a crawl-page job. An invalid `attempts` means one attempt. */
+export function crawlRetryOptions(
+  opts: Pick<BullMqJobQueueOptions, "attempts" | "backoffMs">,
+): { attempts: number; backoff: BackoffOptions } {
+  const attempts = Math.floor(opts.attempts ?? DEFAULT_CRAWL_ATTEMPTS);
+  return {
+    attempts: attempts >= 1 ? attempts : 1,
+    backoff: {
+      type: "exponential",
+      delay: opts.backoffMs ?? DEFAULT_CRAWL_BACKOFF_MS,
+      jitter: 0.5,
+    },
+  };
+}
+
 export interface BullMqJobQueueOptions {
   /** The crawl drain loop's batch width — set to match the worker `concurrency`
    *  so the drain keeps the workers fed (the engine reads this at
@@ -49,6 +67,17 @@ export interface BullMqJobQueueOptions {
   /** Max ms to wait for any single job's result before rejecting. Defaults to
    *  {@link DEFAULT_WAIT_TIMEOUT_MS}. Raise it for legitimately slow jobs. */
   waitTimeoutMs?: number;
+  /** How often a crawl-page job is tried when it fails for an infrastructure
+   *  reason (a browser crash, a database reset). Default {@link DEFAULT_CRAWL_ATTEMPTS};
+   *  1 turns these retries off. The engine's `maxCrawlPageAttempts` (default 3) is
+   *  the upper limit for all fetches of a page, so raise both to go higher. All attempts and pauses must fit in `waitTimeoutMs`.
+   *  Pages that fail on their own account, such as robots-blocked ones, are never
+   *  retried. Scrape and extract jobs always run once: the caller gets the error and
+   *  can decide, and repeating an extract would bill the model again. */
+  attempts?: number;
+  /** Pause before the first retry. It doubles each time, with some randomness.
+   *  Default {@link DEFAULT_CRAWL_BACKOFF_MS}. */
+  backoffMs?: number;
   /** Observer for BullMQ connection errors on the producer's Queues /
    *  QueueEvents (BullMQ only surfaces these once a listener is attached, so
    *  one is always wired — defaulting to `console.error`). Never throws. */
@@ -80,6 +109,7 @@ export interface BullMqJobQueueOptions {
 export class BullMqJobQueue implements JobQueue {
   readonly concurrency?: number;
   private readonly waitTimeoutMs: number;
+  private readonly crawlRetry: ReturnType<typeof crawlRetryOptions>;
   private readonly sessionCipher?: SessionCipher;
   private readonly scrapeQueue: Queue<ScrapeWireData, ScrapeUrlResult>;
   private readonly crawlQueue: Queue<CrawlPageWireData, CrawlPageJobData[]>;
@@ -92,6 +122,7 @@ export class BullMqJobQueue implements JobQueue {
     this.concurrency = opts.concurrency;
     this.waitTimeoutMs = opts.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
     this.sessionCipher = opts.sessionCipher;
+    this.crawlRetry = crawlRetryOptions(opts);
     const onError =
       opts.onError ??
       ((error: Error) => console.error("[adapters-bullmq] producer error:", error));
@@ -169,10 +200,14 @@ export class BullMqJobQueue implements JobQueue {
   }
 
   async addCrawlPage(data: CrawlPageJobData): Promise<CrawlPageJobData[]> {
-    const job = await this.crawlQueue.add(
-      CRAWL_JOB,
-      sealSession(data, this.sessionCipher),
-    );
+    // The crawl driver runs a page again after a temporary failure. Both kinds of
+    // retry share its limit, so that they do not multiply.
+    const { attempts, backoff } = this.crawlRetry;
+    const job = await this.crawlQueue.add(CRAWL_JOB, sealSession(data, this.sessionCipher), {
+      attempts:
+        data.retriesLeft === undefined ? attempts : Math.min(attempts, data.retriesLeft + 1),
+      backoff,
+    });
     const children = await job.waitUntilFinished(this.crawlEvents, this.waitTimeoutMs);
     // Workers return children without the session; they inherit the parent's.
     const { storageState } = data;

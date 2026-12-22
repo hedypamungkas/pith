@@ -29,7 +29,6 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/jsdom": "^30.0.0",
-    "@types/minimatch": "^5.1.2",
     "@types/node": "^26.6.12",
     "@types/turndown": "^5.0.4",
     "eslint": "^9.10.0",
@@ -39,7 +38,7 @@
     "nock": "^14.0.16",
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
-    "tsup": "^8.3.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.5.4",
     "typescript-eslint": "^8.76.0",
     "vitest": "^2.0.5",

@@ -17,7 +17,7 @@ Pith is **one core, three faces**, built on a ports-and-adapters (hexagonal) spi
 ```
 
 - **SDK** (`createEngine`) — call `scrape` / `crawl` / `extract` / `search` in-process. The primary surface.
-- **HTTP** (`@use-pith/core/http`) — `createServer({ engine })`, a Fastify app exposing `/health` + `/v1/*` (see [`openapi.yaml`](./openapi.yaml)). No built-in auth — gate it with your own Fastify middleware in front of the returned app.
+- **HTTP** (`@use-pith/core/http`) — `createServer({ engine })`, a Fastify app exposing `/health` + `/v1/*` (see [`openapi.yaml`](./openapi.yaml)). No auth by default; pass `auth` to require a token. At most 10 crawls run at once unless you change `maxConcurrentCrawls`.
 - **MCP** (`@use-pith/core/mcp`) — `buildMcpServer({ engine })`, 5 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `extract`). Optional cost overlay via `costOverlay`.
 
 The HTTP and MCP faces share the same pure request handlers as the SDK — one request-handling core, three transports. `fastify`, `@modelcontextprotocol/sdk`, and `playwright` are **optional peers**, dynamically imported only by the face that needs them, so an SDK-only consumer installs nothing extra.
@@ -33,7 +33,7 @@ Every host concern is an injectable port with an in-memory / no-op default. `cre
 | `crawlStateStore` | crawl jobs/pages state machine; `maxPages` + dedup under a serialized section | `InMemoryCrawlStateStore` (full state machine + mutex)             | Postgres `crawl_jobs`/`crawl_pages`                       |
 | `contentStore`    | page-content blobs                                                            | `InMemoryContentStore`                                             | MinIO/S3                                                  |
 | `queue`           | scrape/crawl-page/extract jobs                                                | throwing placeholder (`createEngine` supplies `InProcessJobQueue`) | BullMQ                                                    |
-| `robotsResolver`  | `robots.txt` compliance                                                       | `createRobotsResolver()` (fetches robots.txt, fails open)          | any `RobotsResolver`                                      |
+| `robotsResolver`  | `robots.txt` compliance                                                       | `createRobotsResolver()` + `createRobotsHints()` (fails open)       | any `RobotsResolver`                                      |
 | `freshnessCache`  | stale-while-revalidate scrape cache; monotonic tier tightening                | `InMemoryFreshnessCache` (full tightening mutex)                   | Postgres metadata + object-store body                     |
 | `clock`           | `now`, for testable time math                                                 | `() => new Date()`                                                 | —                                                         |
 

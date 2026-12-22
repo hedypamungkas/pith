@@ -22,6 +22,7 @@ import {
   type CrawlHandle,
   type CrawlKickoffOptions,
 } from "./crawl/pureCrawler.js";
+import { HostPacer } from "./crawl/hostPacer.js";
 import type { StorageState } from "./types.js";
 import { composeFreshness } from "./freshness/composeFreshness.js";
 import {
@@ -37,7 +38,16 @@ export interface EngineOptions extends Partial<CorePorts> {
   /** Freshness tier catalog used when a scrape opts in via `freshnessTier`.
    * Defaults to `DEFAULT_TIER_CATALOG` (news/standard). */
   freshnessTierCatalog?: FreshnessTierCatalog;
+  /** Most crawl pages requested at once from one host, across all crawls of this
+   *  engine. Default {@link DEFAULT_MAX_CRAWL_PAGES_PER_HOST}. */
+  maxCrawlPagesPerHost?: number;
+  /** Most times a crawl fetches one page when it fails for a temporary reason (a
+   *  timeout, a connection error, or a 429, 502, 503 or 504 response). Default
+   *  `DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS` (3); 1 turns retries off. */
+  maxCrawlPageAttempts?: number;
 }
+
+export const DEFAULT_MAX_CRAWL_PAGES_PER_HOST = 4;
 
 export interface ExtractOptions {
   budgetCents?: number;
@@ -51,6 +61,8 @@ export interface CrawlOptions {
   includePatterns?: string[];
   excludePatterns?: string[];
   ignoreRobotsTxt?: boolean;
+  /** Also start from the pages in the site's sitemaps. Default false. */
+  sitemap?: boolean;
   apiKeyId?: number;
   authSessionId?: string;
   storageState?: StorageState;
@@ -201,6 +213,10 @@ export function createEngine(options: EngineOptions = {}): Engine {
     snapshotStore: ports.snapshotStore,
     costRecorder: ports.costRecorder,
     queue: ports.queue,
+    pacer: new HostPacer(options.maxCrawlPagesPerHost ?? DEFAULT_MAX_CRAWL_PAGES_PER_HOST),
+    maxPageAttempts: options.maxCrawlPageAttempts,
+    crawlDelayMs: ports.robotsResolver.crawlDelayMs?.bind(ports.robotsResolver),
+    sitemaps: ports.robotsResolver.sitemaps?.bind(ports.robotsResolver),
   });
   const crawl = async (url: string, opts: CrawlOptions = {}): Promise<CrawlHandle> => {
     const bounds: CrawlKickoffOptions = {
@@ -210,6 +226,7 @@ export function createEngine(options: EngineOptions = {}): Engine {
       includePatterns: opts.includePatterns,
       excludePatterns: opts.excludePatterns,
       ignoreRobotsTxt: opts.ignoreRobotsTxt ?? false,
+      sitemap: opts.sitemap ?? false,
       apiKeyId: opts.apiKeyId,
       authSessionId: opts.authSessionId,
       storageState: opts.storageState,

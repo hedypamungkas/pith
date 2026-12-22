@@ -58,6 +58,40 @@ function err(message: string): ToolResult {
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
+/** Range arguments for tools that return page Markdown, which can be very long. */
+const rangeFields = (defaultMaxLength: number) => ({
+  max_length: z
+    .number()
+    .int()
+    .min(1)
+    .max(100_000)
+    .default(defaultMaxLength)
+    .describe("Most characters of markdown to return per page."),
+  start_index: z
+    .number()
+    .int()
+    .min(0)
+    .default(0)
+    .describe("Character to start from. Pass next_start_index to continue."),
+});
+const scrapeToolSchema = scrapeRequestSchema.extend(rangeFields(50_000));
+const crawlResultsToolSchema = crawlResultsRequestSchema.extend(rangeFields(5_000));
+
+/** Cut `markdown` to the requested range. `next_start_index` is null at the end. */
+function sliceMarkdown(
+  markdown: string,
+  range: { start_index: number; max_length: number },
+): { markdown: string; total_length: number; next_start_index: number | null } {
+  let end = Math.min(range.start_index + range.max_length, markdown.length);
+  // Take one more character rather than split a surrogate pair (e.g. an emoji).
+  if (end > range.start_index && /[\uD800-\uDBFF]/.test(markdown.charAt(end - 1))) end += 1;
+  return {
+    markdown: markdown.slice(range.start_index, end),
+    total_length: markdown.length,
+    next_start_index: end < markdown.length ? end : null,
+  };
+}
+
 const getCrawlStatusSchema = z.object({ crawlId: z.string() });
 
 /**
@@ -70,13 +104,22 @@ async function dispatchTool(
   rawArgs: unknown,
   engine: Engine,
 ): Promise<ToolResult> {
-  if (name === "scrape" || name === "extract" || name === "search") {
-    const handler =
-      name === "scrape"
-        ? handleScrapeRequest
-        : name === "extract"
-          ? handleExtractRequest
-          : handleSearchRequest;
+  if (name === "scrape") {
+    const range = scrapeToolSchema.safeParse(rawArgs);
+    if (!range.success) return err(range.error.message);
+    const result = await handleScrapeRequest(rawArgs, engine);
+    if (result.error) return err(result.error);
+    // `text` repeats the markdown without formatting, so it is left out here.
+    const { text: _text, markdown, ...body } = result.body ?? {};
+    void _text;
+    return ok({
+      requestId: result.requestId,
+      ...body,
+      ...sliceMarkdown(String(markdown ?? ""), range.data),
+    });
+  }
+  if (name === "extract" || name === "search") {
+    const handler = name === "extract" ? handleExtractRequest : handleSearchRequest;
     const result = await handler(rawArgs, engine);
     if (result.error) return err(result.error);
     return ok({ requestId: result.requestId, ...(result.body ?? {}) });
@@ -94,8 +137,18 @@ async function dispatchTool(
     return ok(status);
   }
   if (name === "get_crawl_results") {
+    const range = crawlResultsToolSchema.safeParse(rawArgs);
+    if (!range.success) return err(range.error.message);
     const r = await handleGetCrawlResults(rawArgs, engine);
-    return "error" in r ? err(r.error) : ok(r);
+    if ("error" in r) return err(r.error);
+    return ok({
+      ...r,
+      pages: r.pages.map((page) =>
+        page.markdown === null
+          ? page
+          : { ...page, ...sliceMarkdown(page.markdown, range.data) },
+      ),
+    });
   }
   return err(`Unknown tool: ${name}`);
 }
@@ -180,11 +233,11 @@ export async function buildMcpServer(options: McpServerOptions): Promise<Server>
   const toSchema = (schema: z.ZodType): unknown => zodToJsonSchema(schema as never);
 
   const TOOLS: ToolDef[] = [
-    { name: "scrape", description: "Scrape a URL to clean markdown.", inputSchema: toSchema(scrapeRequestSchema) },
+    { name: "scrape", description: "Scrape a URL to clean markdown. Long pages are cut at max_length; to read on, call again with start_index set to next_start_index. Set freshnessTier (such as \"standard\") on every call to read on from a cached copy instead of fetching again.", inputSchema: toSchema(scrapeToolSchema) },
     { name: "search", description: "Web search via the configured backend.", inputSchema: toSchema(searchRequestSchema) },
     { name: "crawl", description: "Kick off a multi-page crawl.", inputSchema: toSchema(crawlRequestSchema) },
     { name: "get_crawl_status", description: "Poll a crawl's status.", inputSchema: toSchema(getCrawlStatusSchema) },
-    { name: "get_crawl_results", description: "Read a crawl's pages as markdown, a few at a time. Pass nextOffset as offset for more.", inputSchema: toSchema(crawlResultsRequestSchema) },
+    { name: "get_crawl_results", description: "Read a crawl's pages as markdown, a few at a time. Pass nextOffset as offset for more. Each page is cut at max_length; to read on, use limit 1 with that page's offset and start_index set to its next_start_index.", inputSchema: toSchema(crawlResultsToolSchema) },
     { name: "extract", description: "Structured extraction per a JSON schema.", inputSchema: toSchema(extractRequestSchema) },
   ];
 
@@ -206,8 +259,18 @@ export async function buildMcpServer(options: McpServerOptions): Promise<Server>
   const listHandler = async (): Promise<{ tools: ToolDef[] }> => ({ tools: TOOLS });
   const callHandler = async (request: {
     params: { name: string; arguments?: unknown };
-  }): Promise<ToolResult> =>
-    callTool(request.params.name, request.params.arguments ?? {}, engine, costOverlay);
+  }): Promise<ToolResult> => {
+    // Text only: every client reads it, and structuredContent would send the same
+    // payload a second time. No tool declares an outputSchema, so it is optional.
+    const { structuredContent: _structured, ...result } = await callTool(
+      request.params.name,
+      request.params.arguments ?? {},
+      engine,
+      costOverlay,
+    );
+    void _structured;
+    return result;
+  };
   register(ListToolsRequestSchema, listHandler);
   register(CallToolRequestSchema, callHandler);
   return server;

@@ -44,7 +44,8 @@ export function resolveTier(
   catalog: FreshnessTierCatalog,
   name: string,
 ): FreshnessTierDef {
-  const tier = catalog[name];
+  // Own keys only: `name` can come from a request, e.g. "constructor".
+  const tier = Object.hasOwn(catalog, name) ? catalog[name] : undefined;
   if (!tier) throw new UnknownFreshnessTierError(name);
   return { ...tier, name };
 }

@@ -10,7 +10,7 @@
  */
 
 // --- engine spine ---
-export { createEngine } from "./engine.js";
+export { createEngine, DEFAULT_MAX_CRAWL_PAGES_PER_HOST } from "./engine.js";
 export type { Engine, EngineOptions, ExtractOptions, CrawlOptions } from "./engine.js";
 export { NotImplementedError, NotConfiguredError } from "./errors.js";
 export { createNullPorts } from "./ports/nullPorts.js";
@@ -90,6 +90,7 @@ export {
 export {
   pureCrawler,
   createCrawlPageProcessor,
+  DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS,
   type CrawlHandle,
   type CrawlKickoffOptions,
   type CrawlProcessorDeps,
@@ -133,6 +134,12 @@ export {
   RobotsDisallowedError,
   type RobotsResolverOptions,
 } from "./fetch/robotsGuard.js";
+
+export {
+  createRobotsHints,
+  type RobotsHints,
+  type RobotsHintsOptions,
+} from "./crawl/robotsHints.js";
 
 // --- extract layer ---
 export {

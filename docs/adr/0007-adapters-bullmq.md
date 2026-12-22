@@ -83,6 +83,15 @@ Key choices:
   worker returns; the producer adds it back. Queueing a session without a cipher
   is an error rather than a silent fallback. The core `JobQueue` port is unchanged:
   sessions stay in memory with the in-process queue.
+- **Crawl-page jobs are retried; the others are not** (added later). Three
+  attempts with exponential backoff by default (`attempts`, `backoffMs`). A
+  retry cannot duplicate a page or its count: pages are unique per crawl, a
+  finished page is skipped by the `getPageStatus` gate, and the producer only
+  sees the last attempt's outcome. A page that was really fetched twice is
+  metered twice. Temporary HTTP failures are retried by the crawl driver
+  instead, as a new job that waits its turn at the host. The driver passes the
+  number of attempts left in the job, so the two kinds of retry share one limit
+  (`maxCrawlPageAttempts`) and do not multiply.
 
 ## Consequences
 
