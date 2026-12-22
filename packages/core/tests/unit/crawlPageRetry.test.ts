@@ -26,7 +26,7 @@ const temporary = () => new ScrapeAllTiersFailedError(URL, [], true);
 /** Crawl one page whose fetches give `outcomes` in order, repeating the last. */
 async function run(
   outcomes: Array<Error | ScrapeUrlResult>,
-  options: { maxPageAttempts?: number; maxDepth?: number; fetchMs?: number; queueRetries?: boolean } = {},
+  options: { maxPageAttempts?: number; maxDepth?: number; fetchMs?: number; queueRetries?: boolean; crawlDelayMs?: number } = {},
 ) {
   const ports = createNullPorts();
   const starts: number[] = [];
@@ -54,6 +54,7 @@ async function run(
     ...deps,
     queue: { addScrape: vi.fn(), addExtract: vi.fn(), addCrawlPage },
     pacer: new HostPacer(1),
+    crawlDelayMs: async () => options.crawlDelayMs ?? 0,
     maxPageAttempts: options.maxPageAttempts,
   });
   const handle = await crawler.crawl(URL, {
@@ -101,6 +102,12 @@ describe("page retry in a crawl", () => {
     const { status, starts } = await run([error], { queueRetries: true });
     expect(starts).toHaveLength(1);
     expect(status.status).toBe("failed");
+  });
+
+  it("waits for the site's Crawl-delay before a retry", async () => {
+    const { status, starts } = await run([temporary(), page], { crawlDelayMs: 8000, fetchMs: 500 });
+    expect(starts).toEqual([0, 8500]);
+    expect(status.status).toBe("complete");
   });
 
   it("can be turned off", async () => {

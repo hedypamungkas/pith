@@ -56,11 +56,17 @@ closed-beta scope, not for review readiness.
   itself. Pass `robotsResolver: createRobotsResolver()` to check. `createEngine()`
   always does, unless told otherwise. Opt-outs in direct calls are not recorded.
 - **`Crawl-delay` is honoured by crawls** (added later; originally deferred).
-  The crawl driver leaves that much time between page starts on the same
-  host, across all crawls of one engine. Delays above 10 seconds are cut to
-  10, so one site cannot hold a crawl up for hours. `ignoreRobotsTxt` turns
-  it off for a crawl, and a custom `robotsResolver` without `crawlDelayMs`
-  turns it off for the engine. Single scrapes are not delayed. The hint is
+  The crawl driver fetches such a host's pages one at a time and leaves that
+  much time between the end of one page and the start of the next, across all
+  crawls of one engine. Counting from the start would let requests arrive too
+  close together when one takes longer to connect than the next. The cost is
+  that these crawls also take the fetch time of every page. Several requests
+  for one page, such as redirects or a browser fetch after a static one, are
+  not spaced, and neither are robots.txt, sitemaps or retries inside the queue.
+  Delays above 10 seconds are cut to 10, so one site cannot hold a crawl up
+  for hours. `ignoreRobotsTxt` turns it off for a crawl, and a custom
+  `robotsResolver` without `crawlDelayMs` turns it off for the engine. Single
+  scrapes are not delayed. The hint is
   read by `src/crawl/robotsHints.ts`, which fetches robots.txt separately from
   the resolver, through the same SSRF guard and with a 512 KiB limit.
 - **Per-host limit**: at most 4 crawl pages of one host are requested at once

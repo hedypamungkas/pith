@@ -48,6 +48,55 @@ describe("HostPacer", () => {
     expect(starts[3]).toBeGreaterThanOrEqual(7000);
   });
 
+  it("keeps requests a full delay apart when connecting takes a varying time", async () => {
+    const pacer = new HostPacer(4);
+    const arrivals: number[] = [];
+    const page = (connectMs: number) => async () => {
+      await sleep(connectMs);
+      arrivals.push(Date.now()); // the site sees the request
+      await sleep(20);
+    };
+    const all = Promise.all([250, 5, 120, 0].map((ms) => pacer.run("a", 300, page(ms))));
+    await vi.runAllTimersAsync();
+    await all;
+    const gaps = arrivals.slice(1).map((t, i) => t - arrivals[i]!);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(300);
+  });
+
+  it("does not hold up other hosts, or jobs without a delay, during a slow page", async () => {
+    const pacer = new HostPacer(4);
+    const starts: string[] = [];
+    const job = (name: string, ms: number) => async () => {
+      starts.push(`${name}@${Date.now()}`);
+      await sleep(ms);
+    };
+    const all = Promise.all([
+      pacer.run("slow", 300, job("slow1", 10_000)),
+      pacer.run("slow", 300, job("slow2", 0)),
+      pacer.run("slow", 0, job("no-delay", 0)),
+      pacer.run("other", 300, job("other1", 0)),
+      pacer.run("other", 300, job("other2", 0)),
+    ]);
+    await vi.runAllTimersAsync();
+    await all;
+    expect(starts.sort()).toEqual(["no-delay@0", "other1@0", "other2@300", "slow1@0", "slow2@10300"]);
+  });
+
+  it("lets the next page start a full delay after one that failed", async () => {
+    const pacer = new HostPacer(1);
+    const failed = pacer.run("a", 300, async () => {
+      await sleep(1000);
+      throw new Error("timed out");
+    });
+    const next = pacer.run("a", 300, async () => Date.now());
+    const results = Promise.allSettled([failed, next]);
+    await vi.runAllTimersAsync();
+    expect(await results).toMatchObject([
+      { status: "rejected" },
+      { status: "fulfilled", value: 1300 },
+    ]);
+  });
+
   it("frees the slot when a job fails", async () => {
     const pacer = new HostPacer(1);
     await expect(pacer.run("a", 0, () => Promise.reject(new Error("x")))).rejects.toThrow("x");
