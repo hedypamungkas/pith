@@ -49,7 +49,19 @@ export interface PureCrawlerDeps extends CrawlProcessorDeps {
   crawlDelayMs?: RobotsResolver["crawlDelayMs"];
   /** See `RobotsResolver.sitemaps`. */
   sitemaps?: RobotsResolver["sitemaps"];
+  /** Default {@link DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS}; 1 turns page retries off. */
+  maxPageAttempts?: number;
+  /** Pause before the first retry of a page. Doubles each time, plus up to half
+   *  again at random. Default 1 second. */
+  retryBaseDelayMs?: number;
 }
+
+/** Most times one page is fetched, whatever mix of page retries and queue retries
+ *  causes it. */
+export const DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS = 3;
+const RETRY_BASE_DELAY_MS = 1_000;
+/** No retry of a page starts later than this after its first attempt started. */
+const MAX_RETRY_WINDOW_MS = 60_000;
 
 /** Pages inserted per call when seeding, to stay within database parameter limits. */
 const SEED_BATCH = 1000;
@@ -82,6 +94,8 @@ type ProcessOutcome = CrawlPageJobData[];
  *  a queue such as BullMQ can retry the job. */
 function isTerminalPageError(err: unknown): err is Error {
   return (
+    // No retry launches a browser, and the static tier has already been requested.
+    (err instanceof Error && err.message.startsWith("Headless browser not launched")) ||
     err instanceof ScrapeAllTiersFailedError ||
     err instanceof RobotsDisallowedError ||
     err instanceof BlockedHostError ||
@@ -166,6 +180,8 @@ export function createCrawlPageProcessor(
           } catch {
             /* cost must never break a crawl */
           }
+          // Still pending: the crawl driver sees that and runs the page again.
+          if (err.retryable && (data.retriesLeft ?? 0) > 0) return [];
         }
         await stateStore.markPageFailed(data.pageId, requestId, err.message);
         await stateStore.finalizeCrawlIfDone(data.crawlId);
@@ -246,10 +262,18 @@ function drainBatchSize(concurrency: number | undefined): number {
 export function pureCrawler(deps: PureCrawlerDeps) {
   const { stateStore, queue, pacer, crawlDelayMs } = deps;
   const processPage = createCrawlPageProcessor(deps);
+  const maxAttempts = Math.max(
+    1,
+    Math.floor(deps.maxPageAttempts ?? DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS) || 1,
+  );
+  const retryBaseDelayMs = deps.retryBaseDelayMs ?? RETRY_BASE_DELAY_MS;
 
   /** Queue one page job once its host may be requested again. */
-  async function drivePage(data: CrawlPageJobData): Promise<CrawlPageJobData[]> {
-    if (!pacer || !URL.canParse(data.url)) return queue.addCrawlPage(data);
+  async function paceJob(
+    data: CrawlPageJobData,
+    job: () => Promise<CrawlPageJobData[]>,
+  ): Promise<CrawlPageJobData[]> {
+    if (!pacer || !URL.canParse(data.url)) return job();
     let delayMs = 0;
     if (!data.ignoreRobotsTxt) {
       try {
@@ -258,7 +282,41 @@ export function pureCrawler(deps: PureCrawlerDeps) {
         /* a delay hint must never fail a page */
       }
     }
-    return pacer.run(new URL(data.url).host, delayMs, () => queue.addCrawlPage(data));
+    return pacer.run(new URL(data.url).host, delayMs, job);
+  }
+
+  /** How often the page has been fetched, including retries by the queue. */
+  async function attemptsMade(data: CrawlPageJobData): Promise<number> {
+    const pages = await stateStore.listPages(data.crawlId);
+    return pages.find((p) => p.id === data.pageId)?.attemptCount ?? maxAttempts;
+  }
+
+  /** Run one page job, and run it again while it fails for a temporary reason.
+   *  Each run takes its own turn at the host. */
+  async function drivePage(data: CrawlPageJobData): Promise<CrawlPageJobData[]> {
+    let firstStart: number | undefined;
+    let retriesLeft = maxAttempts - 1;
+    for (let retry = 0; ; retry++) {
+      const outcome = await paceJob(data, async () => {
+        firstStart ??= Date.now();
+        // Checked here because the wait for the host can be long.
+        if (Date.now() - firstStart > MAX_RETRY_WINDOW_MS) return [];
+        return queue.addCrawlPage({ ...data, retriesLeft });
+      });
+      if (retriesLeft === 0 && retry === 0) return outcome;
+      if (outcome.length > 0 || (await stateStore.getPageStatus(data.pageId)) !== "pending") {
+        return outcome;
+      }
+      const delayMs = retryBaseDelayMs * 2 ** retry * (1 + Math.random() / 2);
+      const attempts = Math.max(retry + 1, await attemptsMade(data));
+      const elapsedMs = Date.now() - (firstStart ?? Date.now());
+      if (attempts >= maxAttempts || elapsedMs + delayMs > MAX_RETRY_WINDOW_MS) {
+        await failPendingPage(data.pageId, new ScrapeAllTiersFailedError(data.url, []));
+        return [];
+      }
+      retriesLeft = maxAttempts - attempts - 1;
+      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+    }
   }
 
   /** Insert the site's sitemap pages at depth 1 and return their jobs. */

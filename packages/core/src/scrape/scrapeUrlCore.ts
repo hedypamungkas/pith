@@ -13,6 +13,8 @@ import { centsForTier as defaultCentsForTier } from "../pricing.js";
 import type { RobotsResolver } from "../ports/corePorts.js";
 import { RobotsDisallowedError } from "../fetch/robotsGuard.js";
 
+import { isTransientFetchError } from "./transientFetchError.js";
+
 export { RobotsDisallowedError };
 
 /** Below this many characters of extracted text, a "successful" static fetch is
@@ -26,6 +28,9 @@ export class ScrapeAllTiersFailedError extends Error {
   constructor(
     url: string,
     public readonly attempts: ScrapeAttempt[],
+    /** True when every tier failed for a reason that may pass: a timeout, a
+     *  connection error, or a 429, 502, 503 or 504 response. */
+    public readonly retryable: boolean = false,
   ) {
     super(`Failed to scrape ${url} on every available tier`);
     this.name = "ScrapeAllTiersFailedError";
@@ -167,14 +172,16 @@ export async function scrapeUrlCore(
 
   if (storageState) {
     let headlessOutcome: TierOutcome | null = null;
+    let retryable = false;
     try {
       headlessOutcome = await tryHeadless(url, storageState);
       attempts.push({ tier: "headless", success: true });
     } catch (err) {
       attempts.push({ tier: "headless", success: false });
       if (!(err instanceof StaticFetchError)) throw err;
+      retryable = isTransientFetchError(err);
     }
-    if (headlessOutcome === null) throw new ScrapeAllTiersFailedError(url, attempts);
+    if (headlessOutcome === null) throw new ScrapeAllTiersFailedError(url, attempts, retryable);
     return toScrapeResult(headlessOutcome, "headless", attempts);
   }
 
@@ -185,6 +192,7 @@ export async function scrapeUrlCore(
   // deciding whether headless still fits.
   let spentCents = 0;
 
+  let retryable = true; // until a tier fails for a lasting reason
   let staticOutcome: TierOutcome | null = null;
   try {
     staticOutcome = await tryStatic(url);
@@ -193,6 +201,7 @@ export async function scrapeUrlCore(
   } catch (err) {
     attempts.push({ tier: "static", success: false });
     if (!(err instanceof StaticFetchError)) throw err;
+    retryable &&= isTransientFetchError(err);
   }
 
   const staticIsThin =
@@ -214,6 +223,7 @@ export async function scrapeUrlCore(
       } catch (err) {
         attempts.push({ tier: "headless", success: false });
         if (!(err instanceof StaticFetchError)) throw err;
+        retryable &&= isTransientFetchError(err);
       }
 
       const headlessIsBetter =
@@ -231,7 +241,7 @@ export async function scrapeUrlCore(
   }
 
   if (staticOutcome === null) {
-    throw new ScrapeAllTiersFailedError(url, attempts);
+    throw new ScrapeAllTiersFailedError(url, attempts, retryable);
   }
 
   const budgetDegradation = budget

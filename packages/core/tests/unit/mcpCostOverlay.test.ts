@@ -99,6 +99,6 @@ describe("callTool cost overlay", () => {
       getCostCentsForRequest: async () => 42,
     });
     expect(r.isError).toBe(true);
-    expect(r.content[0]?.text).toMatch(/upstream blew up/);
+    expect(r.content[0]?.text).toMatch(/could not be completed/);
   });
 });

@@ -29,6 +29,10 @@ export interface HttpServerOptions {
    *  refused with 429. Default {@link DEFAULT_MAX_CONCURRENT_CRAWLS}. Pass
    *  `Infinity` for no limit. */
   maxConcurrentCrawls?: number;
+  /** Called with the original error when a reply hides its details, so you can log
+   *  it. `requestId` matches the reply, on the routes that return one. Storage errors
+   *  on the crawl results route are not passed on. */
+  onError?: (error: unknown, context: { code: string; requestId?: string }) => void;
 }
 
 const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
@@ -54,6 +58,8 @@ function statusFor(errorKind?: HandlerResult["errorKind"]): number {
       return 400;
     case "capExceeded":
       return 402;
+    case "robotsDisallowed":
+      return 403;
     case "notConfigured":
       return 503;
     default:
@@ -80,6 +86,25 @@ export async function createServer(
   const Fastify = (await import("fastify")).default;
   const app: FastifyInstance = Fastify({ logger: false });
 
+  const report = (error: unknown, code: string, requestId?: string): void => {
+    try {
+      options.onError?.(error, { code, requestId });
+    } catch {
+      /* a failing logger must not change the reply */
+    }
+  };
+
+  // Fastify's own request errors (such as malformed JSON) are 4xx. Anything else
+  // that reaches this was thrown by a route, for example by the state store.
+  app.setErrorHandler<Error & { statusCode?: number }>((error, _req, reply) => {
+    const status = error.statusCode ?? 500;
+    if (status >= 400 && status < 500) {
+      return reply.code(status).send({ error: error.message, code: "invalid_request" });
+    }
+    report(error, "internal_error");
+    return reply.code(500).send({ error: "Internal error", code: "internal_error" });
+  });
+
   if (verify) {
     app.addHook("onRequest", async (req, reply) => {
       if (req.routeOptions.url === "/health") return;
@@ -87,14 +112,15 @@ export async function createServer(
       let valid = false;
       try {
         valid = token !== undefined && (await verify(token)) === true;
-      } catch {
-        return reply.code(503).send({ error: "Authentication is unavailable" });
+      } catch (err) {
+        report(err, "auth_unavailable");
+        return reply.code(503).send({ error: "Authentication is unavailable", code: "auth_unavailable" });
       }
       if (!valid) {
         return reply
           .code(401)
           .header("www-authenticate", "Bearer")
-          .send({ error: "Missing or invalid API key" });
+          .send({ error: "Missing or invalid API key", code: "unauthorized" });
       }
     });
   }
@@ -104,9 +130,9 @@ export async function createServer(
   const send = async (reply: FastifyReply, promise: Promise<HandlerResult>) => {
     const result = await promise;
     if (result.error) {
-      return reply
-        .code(statusFor(result.errorKind))
-        .send({ requestId: result.requestId, error: result.error });
+      const { requestId, error, code = "upstream_error", cause } = result;
+      if (cause !== undefined) report(cause, code, requestId);
+      return reply.code(statusFor(result.errorKind)).send({ requestId, error, code });
     }
     return reply
       .code(200)
@@ -124,13 +150,18 @@ export async function createServer(
   );
   app.post("/v1/crawl", async (req, reply) => {
     const r = await handleCrawlRequest(req.body, engine, crawlSlots);
-    if ("error" in r) return reply.code(r.errorKind === "busy" ? 429 : 400).send(r);
+    if ("error" in r) {
+      const busy = r.errorKind === "busy";
+      return reply
+        .code(busy ? 429 : 400)
+        .send({ ...r, code: busy ? "too_many_crawls" : "invalid_request" });
+    }
     return reply.code(202).send(r);
   });
   app.get("/v1/crawl/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     const status = await handleGetCrawlStatus(id, engine);
-    if (!status) return reply.code(404).send({ error: "Crawl not found" });
+    if (!status) return reply.code(404).send({ error: "Crawl not found", code: "not_found" });
     return reply.code(200).send(status);
   });
   app.get("/v1/crawl/:id/results", async (req, reply) => {
@@ -141,7 +172,8 @@ export async function createServer(
     reply.header("cache-control", "no-store");
     if ("error" in r) {
       const code = r.errorKind === "notFound" ? 404 : statusFor(r.errorKind);
-      return reply.code(code).send({ error: r.error });
+      const name = { client: "invalid_request", notFound: "not_found", upstream: "upstream_error" };
+      return reply.code(code).send({ error: r.error, code: name[r.errorKind] });
     }
     return reply.code(200).send(r);
   });
