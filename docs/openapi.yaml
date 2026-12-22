@@ -6,17 +6,20 @@ info:
     Markdown, crawls sites, runs structured extraction against a caller-
     supplied JSON Schema, and searches the web — all tuned for LLM/agent
     consumption. This is the optional HTTP face exposed by @use-pith/core; the
-    engine itself is also usable directly as a library. The HTTP face
-    ships with no built-in authentication — gate it with your own Fastify
-    middleware in front of the returned app if you need access control.
+    engine itself is also usable directly as a library. The HTTP face has
+    no authentication unless you pass the auth option to createServer; then
+    every route except /health needs the token.
   version: "0.1.0"
 servers:
   - url: http://localhost:3000
     description: Local @use-pith/core/http server (createServer({ engine }).listen(...))
 
-# No auth by default — the HTTP face is open. Gate it with your own
-# Fastify middleware in front of the returned app if you need access control.
-security: []
+# No auth by default ({}). With createServer({ engine, auth }), send the token
+# in either header.
+security:
+  - {}
+  - bearerToken: []
+  - apiKey: []
 
 tags:
   - name: Scrape
@@ -30,6 +33,7 @@ paths:
     get:
       tags: [Health]
       summary: Liveness check
+      security: []
       responses:
         "200":
           description: OK
@@ -126,6 +130,20 @@ paths:
                 $ref: "#/components/schemas/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: >
+            Too many crawls are running (maxConcurrentCrawls, 10 by default).
+            Try again once one has finished.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  errorKind:
+                    type: string
+                    enum: [busy]
 
   /v1/crawl/{id}:
     get:
@@ -301,6 +319,15 @@ paths:
                     type: string
 
 components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+    apiKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+
   parameters:
     CrawlId:
       name: id
@@ -313,9 +340,8 @@ components:
   responses:
     Unauthorized:
       description: >
-        Missing or invalid credentials. The HTTP face itself returns no 401;
-        this documents the response a caller-supplied auth middleware placed
-        in front of the returned Fastify app may produce.
+        Missing or invalid token. Only returned when the server was created
+        with the auth option.
       content:
         application/json:
           schema:
