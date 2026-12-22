@@ -33,12 +33,14 @@ describe("isTransientFetchError", () => {
     expect(transient("x", cause)).toBe(false);
   });
 
-  it("reads the status from the whole message only", () => {
-    expect(transient("Static fetch failed with status 503")).toBe(true);
-    expect(transient("Headless fetch failed with status 429")).toBe(true);
-    for (const status of [400, 401, 403, 404, 410, 500, 501]) {
-      expect(transient(`Static fetch failed with status ${status}`)).toBe(false);
-    }
-    expect(transient("Invalid URL: Static fetch failed with status 503")).toBe(false);
+  it("decides by status when the page answered", () => {
+    const status = (code: number) =>
+      isTransientFetchError(new StaticFetchError("x", "https://x.test/", undefined, { status: code }));
+    for (const code of [429, 502, 503, 504]) expect(status(code), `${code}`).toBe(true);
+    for (const code of [400, 401, 403, 404, 410, 500, 501]) expect(status(code), `${code}`).toBe(false);
+  });
+
+  it("does not read a status from the message", () => {
+    expect(transient("Static fetch failed with status 503")).toBe(false);
   });
 });

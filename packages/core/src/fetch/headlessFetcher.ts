@@ -17,38 +17,87 @@ export interface HeadlessFetchResult {
   fetchedAt: string;
 }
 
-let browser: Browser | null = null;
-let egressProxy: EgressProxy | null = null;
+/** Thrown when the headless tier cannot run at all: Playwright is not installed,
+ * its browser binary is missing, or the launch failed. A StaticFetchError, so
+ * tier escalation treats it like any other failed attempt. */
+export class BrowserUnavailableError extends StaticFetchError {
+  constructor(url: string, cause: unknown) {
+    // The launch error can contain local paths, so it stays in `cause`.
+    super(
+      "Headless browser unavailable. To enable it: " +
+        "npm install playwright && npx playwright install chromium",
+      url,
+      cause,
+    );
+    this.name = "BrowserUnavailableError";
+  }
+}
+
+interface BrowserInstance {
+  browser: Browser;
+  proxy: EgressProxy;
+  /** Fetches using this browser; closeBrowser waits for them. */
+  active: Set<Promise<unknown>>;
+}
+
+let current: Promise<BrowserInstance> | null = null;
 const headlessSemaphore = new Semaphore(MAX_CONCURRENT_CONTEXTS);
 
-/** Launches the single shared browser process. Call once at worker startup. */
-export async function launchBrowser(): Promise<void> {
-  if (browser) return;
+async function startInstance(): Promise<BrowserInstance> {
   // Lazy import so `@use-pith/core` itself never requires Playwright at module load
   // — a static-only consumer pays nothing for it. Only launching the browser
   // (the headless tier) pulls it in.
   const { chromium } = await import("playwright");
   const proxy = await startEgressProxy();
   try {
-    browser = await chromium.launch({
+    const browser = await chromium.launch({
       headless: true,
       // Chromium bypasses proxies for loopback unless told not to.
       proxy: { server: proxy.url, bypass: "<-loopback>" },
       // WebRTC would otherwise send UDP directly, around the proxy.
       args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
     });
-    egressProxy = proxy;
+    return { browser, proxy, active: new Set() };
   } catch (err) {
     await proxy.close();
     throw err;
   }
 }
 
+/** The shared browser, launching it if needed. Concurrent callers share one
+ * launch; a failed launch or a crashed browser is forgotten so the next call retries. */
+function getInstance(): Promise<BrowserInstance> {
+  if (current) return current;
+  const starting = startInstance();
+  current = starting;
+  const forget = (): void => {
+    if (current === starting) current = null;
+  };
+  starting.then((instance) => {
+    instance.browser.on("disconnected", () => {
+      forget();
+      void instance.proxy.close();
+    });
+  }, forget);
+  return starting;
+}
+
+/** Launches the shared browser process ahead of time. Optional: the first
+ * headless fetch launches it on demand. */
+export async function launchBrowser(): Promise<void> {
+  await getInstance();
+}
+
+/** Closes the shared browser once its in-flight fetches finish. A later headless
+ * fetch launches a new one. */
 export async function closeBrowser(): Promise<void> {
-  await browser?.close();
-  browser = null;
-  await egressProxy?.close();
-  egressProxy = null;
+  const closing = current;
+  current = null;
+  const instance = await closing?.catch(() => null);
+  if (!instance) return;
+  await Promise.allSettled(instance.active);
+  await instance.browser.close();
+  await instance.proxy.close();
 }
 
 /**
@@ -97,50 +146,67 @@ export async function fetchHeadless(
   }
 
   return headlessSemaphore.run(async () => {
-    if (!browser) {
-      throw new Error(
-        "Headless browser not launched — call launchBrowser() at worker startup",
-      );
-    }
-
-    const context = await browser.newContext({ userAgent: USER_AGENT, storageState });
+    let instance: BrowserInstance;
     try {
-      await installRequestFilter(context);
-      const page = await context.newPage();
-      page.setDefaultTimeout(timeoutMs);
-
-      const response = await page.goto(url, {
-        waitUntil: "networkidle",
-        timeout: timeoutMs,
-      });
-
-      if (!response) {
-        throw new StaticFetchError(`Headless navigation to ${url} returned no response`, url);
-      }
-      if (!response.ok()) {
-        throw new StaticFetchError(
-          `Headless fetch failed with status ${response.status()}`,
-          url,
-        );
-      }
-
-      const html = await page.content();
-      return {
-        url,
-        finalUrl: page.url(),
-        statusCode: response.status(),
-        html,
-        fetchedAt: new Date().toISOString(),
-      };
+      instance = await getInstance();
     } catch (err) {
-      if (err instanceof StaticFetchError || err instanceof BlockedHostError) throw err;
-      throw new StaticFetchError(
-        err instanceof Error ? err.message : "Unknown headless fetch error",
-        url,
-        err,
-      );
+      throw new BrowserUnavailableError(url, err);
+    }
+    const rendering = renderPage(instance.browser, url, timeoutMs, storageState);
+    instance.active.add(rendering);
+    try {
+      return await rendering;
     } finally {
-      await context.close();
+      instance.active.delete(rendering);
     }
   });
+}
+
+async function renderPage(
+  browser: Browser,
+  url: string,
+  timeoutMs: number,
+  storageState?: StorageState,
+): Promise<HeadlessFetchResult> {
+  const context = await browser.newContext({ userAgent: USER_AGENT, storageState });
+  try {
+    await installRequestFilter(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(timeoutMs);
+
+    const response = await page.goto(url, {
+      waitUntil: "networkidle",
+      timeout: timeoutMs,
+    });
+
+    if (!response) {
+      throw new StaticFetchError(`Headless navigation to ${url} returned no response`, url);
+    }
+    if (!response.ok()) {
+      throw new StaticFetchError(
+        `Headless fetch failed with status ${response.status()}`,
+        url,
+        undefined,
+        { status: response.status(), retryAfter: response.headers()["retry-after"] },
+      );
+    }
+
+    const html = await page.content();
+    return {
+      url,
+      finalUrl: page.url(),
+      statusCode: response.status(),
+      html,
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    if (err instanceof StaticFetchError || err instanceof BlockedHostError) throw err;
+    throw new StaticFetchError(
+      err instanceof Error ? err.message : "Unknown headless fetch error",
+      url,
+      err,
+    );
+  } finally {
+    await context.close();
+  }
 }

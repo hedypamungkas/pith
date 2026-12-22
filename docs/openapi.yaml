@@ -525,6 +525,13 @@ components:
           description: Present only when freshnessTier was set.
         budgetDegradation:
           $ref: "#/components/schemas/BudgetDegradation"
+        warnings:
+          type: array
+          items:
+            type: string
+          description: >
+            Present when the content may be incomplete, e.g. the page looked
+            JS-rendered but no headless browser was available.
 
     CrawlRequest:
       type: object

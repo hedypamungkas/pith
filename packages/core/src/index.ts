@@ -128,6 +128,7 @@ export {
   launchBrowser,
   closeBrowser,
   fetchHeadless,
+  BrowserUnavailableError,
   type HeadlessFetchResult,
 } from "./fetch/headlessFetcher.js";
 export { USER_AGENT, ROBOTS_USER_AGENT_TOKEN } from "./fetch/userAgent.js";

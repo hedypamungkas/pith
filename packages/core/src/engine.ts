@@ -23,6 +23,7 @@ import {
   type CrawlKickoffOptions,
 } from "./crawl/pureCrawler.js";
 import { HostPacer } from "./crawl/hostPacer.js";
+import { closeBrowser } from "./fetch/headlessFetcher.js";
 import type { StorageState } from "./types.js";
 import { composeFreshness } from "./freshness/composeFreshness.js";
 import {
@@ -85,6 +86,11 @@ export interface Engine {
    *  `queue` for parallelism). Returns a handle whose wait() drains to a
    *  terminal CrawlStatus. */
   crawl(url: string, opts?: CrawlOptions): Promise<CrawlHandle>;
+  /** Close the headless browser, if one was launched, after in-flight headless
+   *  fetches finish. Call it when done: an open browser keeps the process alive.
+   *  The browser is shared by every engine in the process; a later scrape
+   *  relaunches it. Injected ports are the caller's to close. */
+  close(): Promise<void>;
 }
 
 /**
@@ -243,5 +249,5 @@ export function createEngine(options: EngineOptions = {}): Engine {
     return crawler.crawl(url, bounds);
   };
 
-  return { ports, scrape, extract, search, crawl };
+  return { ports, scrape, extract, search, crawl, close: closeBrowser };
 }

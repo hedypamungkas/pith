@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   docs already claimed. Pass `robotsOverrideLog` to `createEngine()`; `PgRobotsOverrideLog`
   writes to the new `robots_overrides` table, which `runMigrations()` creates. Nothing is
   recorded by default.
+- `@use-pith/core`: `StaticFetchError` has `status` and `retryAfter` when the page answered
+  with an error. `ScrapeAllTiersFailedError` has the error behind it as `cause`, and without a
+  browser its `retryable` follows the static fetch alone.
 
 ### Changed
 
@@ -108,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: HTTP and MCP errors from scrape, extract and search no longer repeat raw
   internal or backend messages. Use `code` over HTTP, and `onError` to log the details.
 - `@use-pith/core/http`: a URL that robots.txt disallows now gives 403 instead of 502.
+- `@use-pith/core`: the headless browser now launches on first use; calling
+  `launchBrowser()` first is optional. Without a usable browser, a page with very little
+  text returns its static result plus a `warnings` entry instead of throwing.
+- `@use-pith/core`: **the `Engine` interface now requires `close()`.** Call
+  `await engine.close()` when you are done, because an open headless browser keeps the
+  Node process running. Custom `Engine` implementations and test doubles must add it.
 - `@use-pith/core`: page, `robots.txt` and headless browser requests now share one
   egress path. The headless browser no longer uses the system proxy settings, so a host
   that can only reach the internet through a proxy cannot use the headless tier.

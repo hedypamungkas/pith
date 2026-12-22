@@ -20,13 +20,13 @@ npm install @use-pith/core
 # optional peers, installed only if you use that face:
 npm install fastify               # for @use-pith/core/http
 npm install @modelcontextprotocol/sdk                     # for @use-pith/core/mcp
-npm install playwright            # for the headless fetch tier
+npm install playwright && npx playwright install chromium  # for the headless fetch tier
 ```
 
 ## Quickstart (SDK, zero env)
 
 ```ts
-import { createEngine } from "@use-pith/core";
+import { createEngine, createExtractionBackend } from "@use-pith/core";
 
 const pith = createEngine();          // in-memory defaults — no keys, no containers
 
@@ -51,9 +51,11 @@ const { data, confidence, citations, flaggedFields } = await backend.extract(
   "https://example.com",
   { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
 );
+
+await pith.close();                   // closes the headless browser, if one was used
 ```
 
-`createEngine()` with no arguments works immediately. `extract` and `search` throw `NotConfiguredError` until you pass a backend — Pith never assumes a billable provider.
+`createEngine()` with no arguments works immediately. The headless browser launches on first use; without Playwright, a page that seems to need JavaScript returns its static content plus a `warnings` entry. `extract` and `search` throw `NotConfiguredError` until you pass a backend — Pith never assumes a billable provider.
 
 ## The three faces
 

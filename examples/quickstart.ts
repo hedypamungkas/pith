@@ -59,6 +59,9 @@ async function main() {
   } else {
     console.log("[search] skipped — set BRAVE_API_KEY to enable");
   }
+
+  // Closes the headless browser, if one was launched, so the process can exit.
+  await pith.close();
 }
 
 main().catch((err) => {

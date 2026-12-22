@@ -13,13 +13,21 @@ export interface StaticFetchResult {
 }
 
 export class StaticFetchError extends Error {
+  /** The HTTP status, when the page answered with an error. */
+  readonly status?: number;
+  /** That response's `Retry-After` header, as sent: seconds or an HTTP date. */
+  readonly retryAfter?: string;
+
   constructor(
     message: string,
     public readonly url: string,
     public readonly cause?: unknown,
+    response: { status?: number; retryAfter?: string | null } = {},
   ) {
     super(message);
     this.name = "StaticFetchError";
+    this.status = response.status;
+    this.retryAfter = response.retryAfter ?? undefined;
   }
 }
 
@@ -89,6 +97,8 @@ export async function fetchStatic(
         throw new StaticFetchError(
           `Static fetch failed with status ${response.status}`,
           url,
+          undefined,
+          { status: response.status, retryAfter: response.headers.get("retry-after") },
         );
       }
 

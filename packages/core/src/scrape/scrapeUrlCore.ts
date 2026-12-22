@@ -1,5 +1,5 @@
 import { fetchStatic, StaticFetchError } from "../fetch/staticFetcher.js";
-import { fetchHeadless } from "../fetch/headlessFetcher.js";
+import { BrowserUnavailableError, fetchHeadless } from "../fetch/headlessFetcher.js";
 import { htmlToMarkdown, type ExtractedContent } from "../content/htmlToMarkdown.js";
 import {
   canAffordTier,
@@ -31,8 +31,12 @@ export class ScrapeAllTiersFailedError extends Error {
     /** True when every tier failed for a reason that may pass: a timeout, a
      *  connection error, or a 429, 502, 503 or 504 response. */
     public readonly retryable: boolean = false,
+    detail?: string,
+    /** The failure behind this one. A StaticFetchError has the page's HTTP `status`
+     *  and `retryAfter`, when it sent them. */
+    cause?: unknown,
   ) {
-    super(`Failed to scrape ${url} on every available tier`);
+    super(`Failed to scrape ${url} on every available tier${detail ? `: ${detail}` : ""}`, { cause });
     this.name = "ScrapeAllTiersFailedError";
   }
 }
@@ -52,6 +56,9 @@ export interface ScrapeUrlResult {
   attempts: ScrapeAttempt[];
   /** Present only when a budget was supplied via ScrapeUrlOptions. */
   budgetDegradation?: FetchBudgetOutcome;
+  /** Present when the result may be incomplete, e.g. the page looked
+   * JS-rendered but no headless browser was available to render it. */
+  warnings?: string[];
 }
 
 export interface ScrapeUrlOptions {
@@ -173,6 +180,7 @@ export async function scrapeUrlCore(
   if (storageState) {
     let headlessOutcome: TierOutcome | null = null;
     let retryable = false;
+    let failure: StaticFetchError | undefined;
     try {
       headlessOutcome = await tryHeadless(url, storageState);
       attempts.push({ tier: "headless", success: true });
@@ -180,8 +188,12 @@ export async function scrapeUrlCore(
       attempts.push({ tier: "headless", success: false });
       if (!(err instanceof StaticFetchError)) throw err;
       retryable = isTransientFetchError(err);
+      failure = err;
     }
-    if (headlessOutcome === null) throw new ScrapeAllTiersFailedError(url, attempts, retryable);
+    if (headlessOutcome === null) {
+      const detail = failure instanceof BrowserUnavailableError ? failure.message : undefined;
+      throw new ScrapeAllTiersFailedError(url, attempts, retryable, detail, failure);
+    }
     return toScrapeResult(headlessOutcome, "headless", attempts);
   }
 
@@ -194,6 +206,7 @@ export async function scrapeUrlCore(
 
   let retryable = true; // until a tier fails for a lasting reason
   let staticOutcome: TierOutcome | null = null;
+  let staticFailure: StaticFetchError | undefined;
   try {
     staticOutcome = await tryStatic(url);
     attempts.push({ tier: "static", success: true });
@@ -202,6 +215,7 @@ export async function scrapeUrlCore(
     attempts.push({ tier: "static", success: false });
     if (!(err instanceof StaticFetchError)) throw err;
     retryable &&= isTransientFetchError(err);
+    staticFailure = err;
   }
 
   const staticIsThin =
@@ -209,6 +223,7 @@ export async function scrapeUrlCore(
   const qualityWantsEscalation = staticOutcome === null || staticIsThin;
 
   let escalationSkippedForBudget: { tier: Tier } | null = null;
+  let browserUnavailable: string | undefined;
 
   if (qualityWantsEscalation) {
     const hasFallback = staticOutcome !== null;
@@ -223,7 +238,9 @@ export async function scrapeUrlCore(
       } catch (err) {
         attempts.push({ tier: "headless", success: false });
         if (!(err instanceof StaticFetchError)) throw err;
-        retryable &&= isTransientFetchError(err);
+        // Without a browser, the static failure alone decides whether to try again.
+        if (err instanceof BrowserUnavailableError) browserUnavailable = err.message;
+        else retryable &&= isTransientFetchError(err);
       }
 
       const headlessIsBetter =
@@ -241,7 +258,10 @@ export async function scrapeUrlCore(
   }
 
   if (staticOutcome === null) {
-    throw new ScrapeAllTiersFailedError(url, attempts, retryable);
+    // Only the status is safe to repeat: other messages can name internal addresses.
+    const status = staticFailure?.status;
+    const detail = [status && `status ${status}`, browserUnavailable].filter(Boolean).join(". ");
+    throw new ScrapeAllTiersFailedError(url, attempts, retryable, detail, staticFailure);
   }
 
   const budgetDegradation = budget
@@ -253,5 +273,11 @@ export async function scrapeUrlCore(
         centsForTier,
       )
     : undefined;
-  return toScrapeResult(staticOutcome, "static", attempts, budgetDegradation);
+  const result = toScrapeResult(staticOutcome, "static", attempts, budgetDegradation);
+  if (browserUnavailable) {
+    result.warnings = [
+      `Very little text was found; the page may need JavaScript. ${browserUnavailable}`,
+    ];
+  }
+  return result;
 }

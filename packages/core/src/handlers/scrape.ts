@@ -44,6 +44,7 @@ export async function handleScrapeRequest(
         budgetDegradation: result.budgetDegradation,
         freshness: result.freshness,
         fromCache: result.fromCache,
+        warnings: result.warnings,
       },
     };
   } catch (err) {
