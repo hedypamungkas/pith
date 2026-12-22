@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { pureCrawler } from "../../src/crawl/pureCrawler.js";
 import { createNullPorts } from "../../src/ports/nullPorts.js";
 import type { JobQueue } from "../../src/ports/corePorts.js";
+import { RobotsDisallowedError } from "../../src/fetch/robotsGuard.js";
+import { BlockedHostError } from "../../src/fetch/ssrfGuard.js";
 
 // The unit tests drive `processPage` directly; the drain loop (which uses the
 // queue) isn't exercised here, so a stub satisfies the required `queue` dep.
@@ -102,5 +104,36 @@ describe("pureCrawler.processPage", () => {
     const children = await processPage(data);
     expect(children).toEqual([]);
     expect(await ports.crawlStateStore.getPageStatus(1)).toBe("failed");
+  });
+
+  it.each([
+    ["robots.txt", new RobotsDisallowedError("https://x.test/")],
+    ["the SSRF guard", new BlockedHostError("x.test", "resolves to non-public address")],
+  ])("fails the page and finalizes the crawl when blocked by %s", async (_name, error) => {
+    const ports = await seedCrawl();
+    const { processPage } = pureCrawler({
+      scrape: vi.fn().mockRejectedValue(error),
+      stateStore: ports.crawlStateStore,
+      contentStore: ports.contentStore,
+      queue: stubQueue,
+    });
+    expect(await processPage(data)).toEqual([]);
+    expect((await ports.crawlStateStore.listPages("c1"))[0]).toMatchObject({
+      status: "failed",
+      lastError: error.message,
+    });
+    expect((await ports.crawlStateStore.getCrawlStatus("c1"))?.status).toBe("failed");
+  });
+
+  it("rethrows an infrastructure error and leaves the page pending, so the queue can retry it", async () => {
+    const ports = await seedCrawl();
+    const { processPage } = pureCrawler({
+      scrape: vi.fn().mockRejectedValue(new Error("browser crashed")),
+      stateStore: ports.crawlStateStore,
+      contentStore: ports.contentStore,
+      queue: stubQueue,
+    });
+    await expect(processPage(data)).rejects.toThrow("browser crashed");
+    expect(await ports.crawlStateStore.getPageStatus(1)).toBe("pending");
   });
 });

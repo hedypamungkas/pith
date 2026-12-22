@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 import { extractLinks } from "./linkExtractor.js";
 import { objectKeyForCrawlPage } from "./crawlPageContentStore.js";
 import {
+  RobotsDisallowedError,
   ScrapeAllTiersFailedError,
   type ScrapeUrlResult,
 } from "../scrape/scrapeUrlCore.js";
+import { BlockedHostError } from "../fetch/ssrfGuard.js";
+import { StaticFetchError } from "../fetch/staticFetcher.js";
 import type {
   CrawlStateStore,
   ContentStore,
@@ -48,13 +51,28 @@ export interface CrawlKickoffOptions extends CrawlBounds {
 export interface CrawlHandle {
   crawlId: string;
   status(): Promise<CrawlStatus | null>;
-  /** Process every queued page until the crawl reaches a terminal status. */
+  /** Process every queued page until the crawl reaches a terminal status. A page
+   *  that cannot be fetched is recorded as failed and never rejects this; it
+   *  rejects only when the state store itself cannot be read or written. */
   wait(): Promise<CrawlStatus>;
 }
 
 /** The per-page processor's outcome: the child jobs it discovered (for the
  *  driver to enqueue), or [] for a no-op / terminal failure. */
 type ProcessOutcome = CrawlPageJobData[];
+
+/** Errors that are a verdict on the page itself: running the same job again gives
+ *  the same answer, so the page is failed on the spot. Everything else (no
+ *  browser, state store down, ...) is treated as infrastructure and rethrown, so
+ *  a queue such as BullMQ can retry the job. */
+function isTerminalPageError(err: unknown): err is Error {
+  return (
+    err instanceof ScrapeAllTiersFailedError ||
+    err instanceof RobotsDisallowedError ||
+    err instanceof BlockedHostError ||
+    err instanceof StaticFetchError
+  );
+}
 
 /**
  * Build the per-page crawl processor — the single unit of work the in-process
@@ -63,8 +81,8 @@ type ProcessOutcome = CrawlPageJobData[];
  * preFlight → incrementPageAttempt → scrape → record cost → write content +
  * snapshot → insert discovered children (BEFORE marking the parent success, so
  * a concurrent finalizer can't see zero pending) → markPageSuccess →
- * finalizeCrawlIfDone. A `ScrapeAllTiersFailedError` is a terminal page failure;
- * other throws propagate.
+ * finalizeCrawlIfDone. Page-level errors (see `isTerminalPageError`) are terminal
+ * page failures; other throws propagate so the queue can retry the job.
  *
  * Resume / redelivery idempotency is the getPageStatus gate: a re-driven
  * success/failed page is a no-op, never re-scraped or re-billed — so a crashed
@@ -126,11 +144,13 @@ export function createCrawlPageProcessor(
         skipRobotsCheck: data.ignoreRobotsTxt,
       });
     } catch (err) {
-      if (err instanceof ScrapeAllTiersFailedError) {
-        try {
-          await costRecorder?.recordAttempts(err.attempts);
-        } catch {
-          /* cost must never break a crawl */
+      if (isTerminalPageError(err)) {
+        if (err instanceof ScrapeAllTiersFailedError) {
+          try {
+            await costRecorder?.recordAttempts(err.attempts);
+          } catch {
+            /* cost must never break a crawl */
+          }
         }
         await stateStore.markPageFailed(data.pageId, requestId, err.message);
         await stateStore.finalizeCrawlIfDone(data.crawlId);
@@ -194,11 +214,11 @@ export function createCrawlPageProcessor(
  * original deterministic sequential crawl; a real runner sets `concurrency`
  * higher for parallelism and runs each job on a worker.
  *
- * The batch is drained with `Promise.allSettled` (not `Promise.all`): a single
- * page rejecting a non-terminal error must not abort the batch mid-flight and
- * orphan its siblings (their discovered children would silently vanish and their
- * rejections would go unhandled). At `concurrency` 1 this is identical to the old
- * sequential `await processPage` — a rejection still rejects `wait()`.
+ * The batch is drained with `Promise.allSettled` (not `Promise.all`): one page
+ * rejecting must not abort the batch and orphan its siblings. A rejection here
+ * means the queue has given up on the job (its retries, if any, are spent, or the
+ * wait for it timed out), so the page is recorded as failed and the crawl carries
+ * on. That way a crawl always reaches a terminal status.
  */
 
 /** Resolve the crawl drain batch size: `undefined`/0/negative/NaN/fractional → 1
@@ -211,6 +231,14 @@ function drainBatchSize(concurrency: number | undefined): number {
 export function pureCrawler(deps: PureCrawlerDeps) {
   const { stateStore, queue } = deps;
   const processPage = createCrawlPageProcessor(deps);
+
+  /** Record a page whose job the queue gave up on. Only a still-pending page is
+   *  touched: the job may have stored its outcome before it rejected. */
+  async function failPendingPage(pageId: number, reason: unknown): Promise<void> {
+    if ((await stateStore.getPageStatus(pageId)) !== "pending") return;
+    const message = reason instanceof Error ? reason.message : String(reason);
+    await stateStore.markPageFailed(pageId, randomUUID(), message);
+  }
 
   async function crawl(rootUrl: string, opts: CrawlKickoffOptions): Promise<CrawlHandle> {
     const crawlId = randomUUID();
@@ -247,31 +275,44 @@ export function pureCrawler(deps: PureCrawlerDeps) {
       wait: async (): Promise<CrawlStatus> => {
         const n = drainBatchSize(queue.concurrency);
         const pending: CrawlPageJobData[] = [rootJob];
-        while (pending.length > 0) {
-          const batch = pending.splice(0, n);
-          // Drain the whole batch before propagating any failure: a rejecting
-          // page must not orphan its in-flight siblings (silent child loss /
-          // unhandled rejections). Terminal page failures are caught inside the
-          // processor and return [], so they never reject here; an unexpected
-          // error rejects `wait()` — identical to the old sequential loop at n=1.
-          const settled = await Promise.allSettled(
-            batch.map((data) => queue.addCrawlPage(data)),
-          );
-          let failure: unknown;
-          let hasFailure = false;
-          for (const result of settled) {
-            if (result.status === "fulfilled") {
-              pending.push(...result.value);
-            } else if (!hasFailure) {
-              failure = result.reason;
-              hasFailure = true;
+        const driven = new Set<number>();
+        for (;;) {
+          while (pending.length > 0) {
+            const batch = pending.splice(0, n);
+            for (const data of batch) driven.add(data.pageId);
+            const settled = await Promise.allSettled(
+              batch.map((data) => queue.addCrawlPage(data)),
+            );
+            for (const [i, result] of settled.entries()) {
+              if (result.status === "fulfilled") {
+                pending.push(...result.value);
+              } else {
+                await failPendingPage(batch[i]!.pageId, result.reason);
+              }
             }
           }
-          if (hasFailure) throw failure;
+          const status = await stateStore.getCrawlStatus(crawlId);
+          if (!status) throw new Error(`Crawl ${crawlId} vanished mid-run`);
+          if (status.pagesPending === 0 && status.status !== "running") return status;
+          // A job that broke after inserting its children never returned them.
+          // Pick those pages up from the store, or they would stay pending and
+          // block finalization. Each page is driven at most once.
+          const orphans = (await stateStore.listPages(crawlId)).filter(
+            (p) => p.status === "pending" && !driven.has(p.id),
+          );
+          if (orphans.length === 0) {
+            await stateStore.finalizeCrawlIfDone(crawlId);
+            return (await stateStore.getCrawlStatus(crawlId)) ?? status;
+          }
+          pending.push(
+            ...orphans.map((p) => ({
+              ...rootJob,
+              pageId: p.id,
+              url: p.url,
+              depth: p.depth,
+            })),
+          );
         }
-        const status = await stateStore.getCrawlStatus(crawlId);
-        if (!status) throw new Error(`Crawl ${crawlId} vanished mid-run`);
-        return status;
       },
     };
   }

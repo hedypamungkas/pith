@@ -38,7 +38,8 @@ export async function handleCrawlRequest(
   });
   // Drive the crawl to completion in the background; the caller polls by crawlId.
   void handle.wait().catch(() => {
-    /* background crawl failure surfaces via the crawl status, not the kickoff */
+    /* Page failures are recorded in the crawl status and never reject. This only
+       fires when the state store is unavailable, and then nothing can be recorded. */
   });
   return { crawlId: handle.crawlId };
 }
