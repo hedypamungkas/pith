@@ -13,6 +13,8 @@ It's the core of a production web-for-LLMs platform, carved out as a library you
 
 ## Install
 
+Requires Node.js 22.22.2+, 24.15+ or 26+.
+
 ```bash
 npm install @use-pith/core
 # optional peers, installed only if you use that face:

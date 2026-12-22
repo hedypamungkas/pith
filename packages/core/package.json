@@ -62,7 +62,7 @@
     "./package.json": "./package.json"
   },
   "files": ["dist", "src", "README.md", "LICENSE"],
-  "engines": { "node": ">=18.18.0" },
+  "engines": { "node": "^22.22.2 || ^24.15.0 || >=26.0.0" },
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit -p tsconfig.json",

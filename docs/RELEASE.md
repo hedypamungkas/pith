@@ -21,7 +21,7 @@ These are the **maintainer go-live actions** — the things that can't be done f
 
 1. **Update `CHANGELOG.md`** under a new `## [x.y.z] - YYYY-MM-DD` heading.
 2. **Bump `version`** in `packages/core/package.json` (and the root for consistency). Use semver: `0.x` while the API may shift.
-3. **Open a PR** with those changes and merge it (`main` only accepts PRs with green checks). Then tag the merged commit and push only the tag:
+3. **Open a version-bump PR** with those changes and merge it when green (direct pushes to `main` are rejected). Then tag the merge commit and push only that tag by name; `--tags` could publish a stale local tag:
    ```bash
    git switch main && git pull --ff-only
    git tag vX.Y.Z
