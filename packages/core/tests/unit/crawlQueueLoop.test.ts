@@ -250,4 +250,66 @@ describe("pureCrawler drain loop (concurrency-parametrized queue)", () => {
     const handle = await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds);
     await expect(handle.wait()).rejects.toThrow("store down");
   });
+
+  /** A queue that gives up on the root's job while its fetch is still running, as
+   *  the BullMQ adapter does after `waitTimeoutMs`. */
+  function slowRoot(ports: ReturnType<typeof createNullPorts>) {
+    let finishFetch!: () => void;
+    const fetching = new Promise<void>((resolve) => (finishFetch = resolve));
+    const deps = {
+      scrape: async (url: string) => {
+        await fetching;
+        return fakeScrape(url);
+      },
+      stateStore: ports.crawlStateStore,
+      contentStore: ports.contentStore,
+    };
+    const processor = createCrawlPageProcessor(deps);
+    let lateJob: Promise<unknown> | undefined;
+    const { queue } = makeConcurrentQueue(async (d) => {
+      if (lateJob) return processor(d);
+      lateJob = processor(d);
+      throw new Error("timed out");
+    }, 1);
+    return { deps, queue, finish: () => (finishFetch(), lateJob) };
+  }
+
+  it("ignores a job that finishes after the crawl has ended", async () => {
+    const ports = createNullPorts();
+    const put = vi.spyOn(ports.contentStore, "put");
+    const { deps, queue, finish } = slowRoot(ports);
+    const handle = await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds);
+    const ended = await handle.wait();
+    expect(ended).toMatchObject({ status: "failed", pagesTotal: 1, pagesFailed: 1 });
+    await finish();
+    expect(await handle.status()).toEqual(ended);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("still crawls pages that were added just before the crawl was finalized", async () => {
+    const ports = createNullPorts();
+    const store = ports.crawlStateStore;
+    const finalize = store.finalizeCrawlIfDone.bind(store);
+    const deps = { scrape: fakeScrape, stateStore: store, contentStore: ports.contentStore };
+    const processor = createCrawlPageProcessor(deps);
+    let id = "";
+    const { queue } = makeConcurrentQueue(async (d) => {
+      if (d.depth > 0) return processor(d);
+      // The root's job is given up on; its pages arrive while the driver finalizes.
+      vi.spyOn(store, "finalizeCrawlIfDone").mockImplementationOnce(async (crawlId) => {
+        await store.insertDiscoveredPages(crawlId, 20, [{ url: "https://x.test/c", depth: 1 }]);
+        return finalize(crawlId);
+      });
+      await store.markCrawlRunning(id);
+      throw new Error("timed out");
+    }, 1);
+    const handle = await pureCrawler({ ...deps, queue }).crawl("https://x.test/", bounds);
+    id = handle.crawlId;
+    expect(await handle.wait()).toMatchObject({
+      status: "partial",
+      pagesTotal: 2,
+      pagesSucceeded: 1,
+      pagesPending: 0,
+    });
+  });
 });

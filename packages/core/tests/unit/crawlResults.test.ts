@@ -84,6 +84,9 @@ describe("handleGetCrawlResults", () => {
     const [, blocked, broken] = await seedCrawl(engine, A, 2);
     const store = engine.ports.crawlStateStore;
     const robots = new RobotsDisallowedError("https://1.test/1").message;
+    // The seeded pages succeeded, and a settled page keeps its outcome.
+    await store.markPagePending(blocked!);
+    await store.markPagePending(broken!);
     await store.markPageFailed(blocked!, "r", robots);
     await store.markPageFailed(broken!, "r", "connect ECONNREFUSED db.internal:5432");
     const { pages } = await get(engine, { crawlId: A });
