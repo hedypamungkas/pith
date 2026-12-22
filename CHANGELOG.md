@@ -24,6 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_crawl_results` tool return each page's URL, status and Markdown, 10 per call by
   default and 50 at most. Anyone who has a crawl id can read its results, so treat the id
   as a secret.
+- `@use-pith/core`: `freshnessTier` now works on `POST /v1/scrape` and the MCP `scrape`
+  tool. OpenAPI documented it, but it was ignored. Without it every call still fetches.
+- `@use-pith/core/mcp`: `max_length` and `start_index` on `scrape` and `get_crawl_results`.
+  The reply has `total_length` and `next_start_index`.
+- `@use-pith/core/http`: optional token authentication through `createServer({ auth })`.
+  It takes a shared token or a function that checks one, and covers every route except
+  `/health`. The server stays open by default.
+- `@use-pith/adapters-bullmq`: crawl-page jobs that fail for an infrastructure reason are
+  tried 3 times with exponential backoff. Configure with `attempts` and `backoffMs`.
+- `@use-pith/core`: crawls can also start from a site's sitemaps with `sitemap: true` (SDK,
+  HTTP and MCP). It uses the sitemaps listed in robots.txt, or `/sitemap.xml`. Off by
+  default.
 
 ### Changed
 
@@ -43,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   jsdom 30 needs these versions, and importing `@use-pith/core` on Node 18 or 20 crashes.
   The published 0.1.2 uses jsdom 24 and is not affected. CI now also tests Node 26 and
   the oldest supported release.
+- `@use-pith/core/http`: at most 10 crawls started over HTTP run at once; more get a 429.
+  Change the limit with `createServer({ maxConcurrentCrawls })`.
 
 - `@use-pith/adapters-bullmq`: `storageState` is now encrypted in job data. Queueing an
   authenticated scrape or crawl requires the new `sessionCipher` option on
@@ -50,6 +64,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   jobs with an earlier build, upgrade the workers first, then clear the finished jobs
   that BullMQ still retains.
 - `@use-pith/core`: the user agent now links to the project's repository.
+- `@use-pith/core/mcp`: smaller replies. The server sends each result once, as JSON text,
+  and no longer repeats it in `structuredContent` (`callTool()` still returns both). MCP
+  `scrape` no longer includes `text`, which repeats the Markdown. Markdown is cut at 50,000
+  characters for `scrape` and 5,000 per page for `get_crawl_results` unless you set
+  `max_length`.
+- `@use-pith/core`: scrapes with a `storageState` no longer use the freshness cache, which is
+  keyed by URL only. `InMemoryFreshnessCache` now holds 500 pages by default.
+- `@use-pith/core`: crawls are gentler on sites. They honour `Crawl-delay` from robots.txt
+  (up to 10 seconds) and request at most 4 pages of one host at a time per engine. Change
+  the limit with `createEngine({ maxCrawlPagesPerHost })`. `ignoreRobotsTxt` also turns the
+  delay off.
 
 ### Fixed
 
@@ -62,6 +87,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: Markdown output now keeps HTML data tables as GFM pipe tables
   instead of one loose line per cell, and no longer drops `<header>` content
   inside `<article>`/`<main>` or blocks whose class merely contains "promotion".
+- `@use-pith/core`: the page's main headline is no longer dropped. `markdown` now starts
+  with it as a `#` heading, and `text` starts with it too, when it repeats the page title,
+  the title is very short, or it sits outside the article element. Stored Markdown for such
+  pages will differ on the next scrape. Structured extraction can now read and cite headlines.
 - `@use-pith/core`: a model-reported confidence or citation support score that is not a
   number between 0 and 1 (such as `"high"` or `95`) now counts as 0, so the field is
   flagged. Previously such scores passed as certain.

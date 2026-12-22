@@ -6,17 +6,20 @@ info:
     Markdown, crawls sites, runs structured extraction against a caller-
     supplied JSON Schema, and searches the web — all tuned for LLM/agent
     consumption. This is the optional HTTP face exposed by @use-pith/core; the
-    engine itself is also usable directly as a library. The HTTP face
-    ships with no built-in authentication — gate it with your own Fastify
-    middleware in front of the returned app if you need access control.
+    engine itself is also usable directly as a library. The HTTP face has
+    no authentication unless you pass the auth option to createServer; then
+    every route except /health needs the token.
   version: "0.1.0"
 servers:
   - url: http://localhost:3000
     description: Local @use-pith/core/http server (createServer({ engine }).listen(...))
 
-# No auth by default — the HTTP face is open. Gate it with your own
-# Fastify middleware in front of the returned app if you need access control.
-security: []
+# No auth by default ({}). With createServer({ engine, auth }), send the token
+# in either header.
+security:
+  - {}
+  - bearerToken: []
+  - apiKey: []
 
 tags:
   - name: Scrape
@@ -30,6 +33,7 @@ paths:
     get:
       tags: [Health]
       summary: Liveness check
+      security: []
       responses:
         "200":
           description: OK
@@ -48,9 +52,9 @@ paths:
       summary: Fetch a single URL and return clean Markdown
       description: >
         Escalates from a static HTTP fetch to a headless browser render if
-        the static result looks like a JS-rendered SPA shell. Freshness-aware:
-        a repeat request within the tier's staleness window is served from
-        cache instead of re-fetching. Checked against the target's
+        the static result looks like a JS-rendered SPA shell. With
+        freshnessTier set, a repeat request within the tier's staleness
+        window is served from cache instead of re-fetching. Checked against the target's
         robots.txt (see `ignoreRobotsTxt` to opt out — every use is logged).
       requestBody:
         required: true
@@ -126,6 +130,20 @@ paths:
                 $ref: "#/components/schemas/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: >
+            Too many crawls are running (maxConcurrentCrawls, 10 by default).
+            Try again once one has finished.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  errorKind:
+                    type: string
+                    enum: [busy]
 
   /v1/crawl/{id}:
     get:
@@ -301,6 +319,15 @@ paths:
                     type: string
 
 components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+    apiKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+
   parameters:
     CrawlId:
       name: id
@@ -313,9 +340,8 @@ components:
   responses:
     Unauthorized:
       description: >
-        Missing or invalid credentials. The HTTP face itself returns no 401;
-        this documents the response a caller-supplied auth middleware placed
-        in front of the returned Fastify app may produce.
+        Missing or invalid token. Only returned when the server was created
+        with the auth option.
       content:
         application/json:
           schema:
@@ -405,7 +431,9 @@ components:
         freshnessTier:
           allOf:
             - $ref: "#/components/schemas/FreshnessTier"
-          default: standard
+          description: >
+            Serve a cached copy that is fresh enough for this tier. Omit to
+            always fetch. An unknown tier is a 400.
         budget_cents:
           type: integer
           minimum: 0
@@ -440,7 +468,12 @@ components:
           type: string
           format: date-time
         freshness:
-          $ref: "#/components/schemas/Freshness"
+          allOf:
+            - $ref: "#/components/schemas/Freshness"
+          description: Present only when freshnessTier was set.
+        fromCache:
+          type: boolean
+          description: Present only when freshnessTier was set.
         budgetDegradation:
           $ref: "#/components/schemas/BudgetDegradation"
 
@@ -476,6 +509,13 @@ components:
           type: boolean
           default: false
           description: Applies to every page this crawl discovers, not just the root.
+        sitemap:
+          type: boolean
+          default: false
+          description: >
+            Also start from the pages in the site's sitemaps, as if the root
+            page linked to them. They count towards maxPages, and need a
+            maxDepth of at least 1.
 
     CrawlStatus:
       type: object

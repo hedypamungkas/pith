@@ -142,4 +142,21 @@ describe("InMemoryFreshnessCache", () => {
     expect(await cache.tryGet("https://x.test")).toBeNull();
     expect(await cache.delete("https://x.test")).toBe(false);
   });
+
+  it("drops the least recently recorded page above maxEntries", async () => {
+    const cache = new InMemoryFreshnessCache(2);
+    const record = (url: string) =>
+      cache.record({
+        url,
+        requestedTier: "standard",
+        requestedTierMaxStalenessSeconds: 86400,
+        requestedTierProactiveRecrawl: false,
+        crawledAt: new Date(0),
+        content: {} as never,
+      });
+    for (const url of ["a", "b", "a", "c"]) await record(url);
+    expect(await cache.tryGet("b")).toBeNull();
+    expect(await cache.tryGet("a")).not.toBeNull();
+    expect(await cache.tryGet("c")).not.toBeNull();
+  });
 });

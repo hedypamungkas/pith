@@ -5,6 +5,7 @@ export { searchRequestSchema, handleSearchRequest } from "./search.js";
 export {
   crawlRequestSchema,
   handleCrawlRequest,
+  CrawlSlots,
   handleGetCrawlStatus,
   crawlResultsRequestSchema,
   handleGetCrawlResults,

@@ -49,20 +49,34 @@ closed-beta scope, not for review readiness.
   (`api_key_id`, `url`, `created_at`), regardless of whether robots.txt
   would have actually disallowed the URL — the override itself is the
   auditable event, not just its consequence.
+- **`Crawl-delay` is honoured by crawls** (added later; originally deferred).
+  The crawl driver leaves that much time between page starts on the same
+  host, across all crawls of one engine. Delays above 10 seconds are cut to
+  10, so one site cannot hold a crawl up for hours. `ignoreRobotsTxt` turns
+  it off for a crawl, and a custom `robotsResolver` without `crawlDelayMs`
+  turns it off for the engine. Single scrapes are not delayed. The hint is
+  read by `src/crawl/robotsHints.ts`, which fetches robots.txt separately from
+  the resolver, through the same SSRF guard and with a 512 KiB limit.
+- **Per-host limit**: at most 4 crawl pages of one host are requested at once
+  per engine (`maxCrawlPagesPerHost`), whatever the queue's concurrency is.
+  Engines in different processes do not coordinate.
+- **`Sitemap:` directives are used when a crawl asks for it** with `sitemap:
+  true` (added later; originally deferred). It is off by default because it
+  changes which pages a bounded crawl reaches. Without a directive,
+  `/sitemap.xml` is tried. Sitemap pages must pass the crawl's bounds and the
+  robots.txt check like any link. Every request goes through the SSRF guard,
+  and a crawl reads at most 10 sitemap files of 5 MiB each.
 
 ## Non-goals (explicitly deferred)
 
-- Respecting `Crawl-delay` or `Sitemap:` directives — only `Disallow`/
-  `Allow` rules for this bot's user-agent are consulted.
 - A console/admin view over `robots_overrides` — the table exists for audit
   today; a UI is a later concern if overrides turn out to need active
   monitoring rather than after-the-fact audit.
 
 ## Revisit if
 
-- A user needs `Crawl-delay` honored — would add a per-origin rate limit
-  alongside the existing per-request concurrency semaphore in
-  `headlessFetcher.ts`.
+- Several engine processes crawl the same hosts — pacing would then need
+  shared state, for example in Redis.
 - The 1-hour cache TTL proves too stale for a site that changes its
   robots.txt reactively (e.g. in response to abusive traffic) — would
   need either a shorter default or a cache-busting signal.

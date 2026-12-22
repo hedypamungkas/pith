@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Engine } from "../engine.js";
 import type { CrawlPageDetail, CrawlStatus, PageStatus } from "../crawl/types.js";
+import type { CrawlHandle } from "../crawl/pureCrawler.js";
 import { objectKeyForCrawlPage } from "../crawl/crawlPageContentStore.js";
 import {
   RobotsDisallowedError,
@@ -15,37 +16,75 @@ export const crawlRequestSchema = z.object({
   includePatterns: z.array(z.string()).optional(),
   excludePatterns: z.array(z.string()).optional(),
   ignoreRobotsTxt: z.boolean().default(false),
+  sitemap: z
+    .boolean()
+    .default(false)
+    .describe("Also start from the pages in the site's sitemaps."),
 });
 
 export type CrawlHandlerResult =
   | { crawlId: string }
-  | { error: string; errorKind: "client" };
+  | { error: string; errorKind: "client" | "busy" };
+
+/** Counts the crawls a host has running, so it can refuse new ones at a limit. */
+export class CrawlSlots {
+  private active = 0;
+
+  constructor(private readonly max: number) {
+    if (!(max >= 1)) throw new Error("The concurrent crawl limit must be at least 1");
+  }
+
+  /** Returns a function that frees the slot, or null when all are taken. */
+  tryAcquire(): (() => void) | null {
+    if (this.active + 1 > this.max) return null;
+    this.active += 1;
+    return () => {
+      this.active -= 1;
+    };
+  }
+}
 
 /** Kicks off a crawl and returns its id immediately; the crawl runs to
- *  completion in the background. Poll status via handleGetCrawlStatus. */
+ *  completion in the background. Poll status via handleGetCrawlStatus. With
+ *  `slots`, a crawl over the limit is refused as `busy`. */
 export async function handleCrawlRequest(
   input: unknown,
   engine: Engine,
+  slots?: CrawlSlots,
 ): Promise<CrawlHandlerResult> {
   const parsed = crawlRequestSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.message, errorKind: "client" };
   }
-  const { url, maxDepth, maxPages, sameDomainOnly, includePatterns, excludePatterns, ignoreRobotsTxt } =
+  const { url, maxDepth, maxPages, sameDomainOnly, includePatterns, excludePatterns, ignoreRobotsTxt, sitemap } =
     parsed.data;
-  const handle = await engine.crawl(url, {
-    maxDepth,
-    maxPages,
-    sameDomainOnly,
-    includePatterns,
-    excludePatterns,
-    ignoreRobotsTxt,
-  });
+  const release = slots ? slots.tryAcquire() : () => {};
+  if (!release) {
+    return { error: "Too many crawls are running. Try again later.", errorKind: "busy" };
+  }
+  let handle: CrawlHandle;
+  try {
+    handle = await engine.crawl(url, {
+      maxDepth,
+      maxPages,
+      sameDomainOnly,
+      includePatterns,
+      excludePatterns,
+      ignoreRobotsTxt,
+      sitemap,
+    });
+  } catch (err) {
+    release();
+    throw err;
+  }
   // Drive the crawl to completion in the background; the caller polls by crawlId.
-  void handle.wait().catch(() => {
+  void handle
+    .wait()
+    .catch(() => {
     /* Page failures are recorded in the crawl status and never reject. This only
        fires when the state store is unavailable, and then nothing can be recorded. */
-  });
+    })
+    .finally(release);
   return { crawlId: handle.crawlId };
 }
 

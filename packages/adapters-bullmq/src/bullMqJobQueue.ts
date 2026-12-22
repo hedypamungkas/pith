@@ -1,4 +1,4 @@
-import { Queue, QueueEvents } from "bullmq";
+import { Queue, QueueEvents, type JobsOptions } from "bullmq";
 import type {
   JobQueue,
   ScrapeJobData,
@@ -40,6 +40,24 @@ export type CrawlPageWireData = Sealed<CrawlPageJobData>;
  */
 export const DEFAULT_WAIT_TIMEOUT_MS = 120_000;
 
+export const DEFAULT_CRAWL_ATTEMPTS = 3;
+export const DEFAULT_CRAWL_BACKOFF_MS = 1_000;
+
+/** Retry options for a crawl-page job. An invalid `attempts` means one attempt. */
+export function crawlRetryOptions(
+  opts: Pick<BullMqJobQueueOptions, "attempts" | "backoffMs">,
+): Pick<JobsOptions, "attempts" | "backoff"> {
+  const attempts = Math.floor(opts.attempts ?? DEFAULT_CRAWL_ATTEMPTS);
+  return {
+    attempts: attempts >= 1 ? attempts : 1,
+    backoff: {
+      type: "exponential",
+      delay: opts.backoffMs ?? DEFAULT_CRAWL_BACKOFF_MS,
+      jitter: 0.5,
+    },
+  };
+}
+
 export interface BullMqJobQueueOptions {
   /** The crawl drain loop's batch width — set to match the worker `concurrency`
    *  so the drain keeps the workers fed (the engine reads this at
@@ -49,6 +67,16 @@ export interface BullMqJobQueueOptions {
   /** Max ms to wait for any single job's result before rejecting. Defaults to
    *  {@link DEFAULT_WAIT_TIMEOUT_MS}. Raise it for legitimately slow jobs. */
   waitTimeoutMs?: number;
+  /** How often a crawl-page job is tried when it fails for an infrastructure
+   *  reason (a browser crash, a database reset). Default {@link DEFAULT_CRAWL_ATTEMPTS};
+   *  1 turns retries off. All attempts and pauses must fit in `waitTimeoutMs`.
+   *  Pages that fail on their own account, such as robots-blocked ones, are never
+   *  retried. Scrape and extract jobs always run once: the caller gets the error and
+   *  can decide, and repeating an extract would bill the model again. */
+  attempts?: number;
+  /** Pause before the first retry. It doubles each time, with some randomness.
+   *  Default {@link DEFAULT_CRAWL_BACKOFF_MS}. */
+  backoffMs?: number;
   /** Observer for BullMQ connection errors on the producer's Queues /
    *  QueueEvents (BullMQ only surfaces these once a listener is attached, so
    *  one is always wired — defaulting to `console.error`). Never throws. */
@@ -80,6 +108,7 @@ export interface BullMqJobQueueOptions {
 export class BullMqJobQueue implements JobQueue {
   readonly concurrency?: number;
   private readonly waitTimeoutMs: number;
+  private readonly crawlRetry: Pick<JobsOptions, "attempts" | "backoff">;
   private readonly sessionCipher?: SessionCipher;
   private readonly scrapeQueue: Queue<ScrapeWireData, ScrapeUrlResult>;
   private readonly crawlQueue: Queue<CrawlPageWireData, CrawlPageJobData[]>;
@@ -92,6 +121,7 @@ export class BullMqJobQueue implements JobQueue {
     this.concurrency = opts.concurrency;
     this.waitTimeoutMs = opts.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
     this.sessionCipher = opts.sessionCipher;
+    this.crawlRetry = crawlRetryOptions(opts);
     const onError =
       opts.onError ??
       ((error: Error) => console.error("[adapters-bullmq] producer error:", error));
@@ -172,6 +202,7 @@ export class BullMqJobQueue implements JobQueue {
     const job = await this.crawlQueue.add(
       CRAWL_JOB,
       sealSession(data, this.sessionCipher),
+      this.crawlRetry,
     );
     const children = await job.waitUntilFinished(this.crawlEvents, this.waitTimeoutMs);
     // Workers return children without the session; they inherit the parent's.
