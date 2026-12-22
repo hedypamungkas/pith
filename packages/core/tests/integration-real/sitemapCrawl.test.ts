@@ -111,10 +111,32 @@ describe("crawl with sitemap: true", () => {
 });
 
 describe("sitemap limits", () => {
-  it("reads at most 10 files, even from an endless chain of indexes", async () => {
-    for (let i = 0; i < 30; i++) files[`/${i}.xml`] = index(`${site}/${i + 1}.xml`);
-    expect(await collectSitemapUrls([`${site}/0.xml`], 100, (u) => u)).toEqual([]);
+  const collect = (...sitemaps: string[]) => collectSitemapUrls(sitemaps, 100, (u) => u);
+
+  it("reads at most 10 files", async () => {
+    files["/index.xml"] = index(...Array.from({ length: 30 }, (_, i) => `${site}/${i}.xml`));
+    expect(await collect(`${site}/index.xml`)).toEqual([]);
     expect(requested).toHaveLength(10);
+  });
+
+  it("follows indexes at most 2 levels deep", async () => {
+    files["/0.xml"] = index(`${site}/1.xml`);
+    files["/1.xml"] = index(`${site}/2.xml`, `${site}/2-index.xml`);
+    files["/2.xml"] = urlset("https://x.test/deep");
+    files["/2-index.xml"] = index(`${site}/3.xml`);
+    files["/3.xml"] = urlset("https://x.test/too-deep");
+    expect(await collect(`${site}/0.xml`)).toEqual(["https://x.test/deep"]);
+    expect(requested).not.toContain("/3.xml");
+  });
+
+  it("accepts a listed sitemap on another host, but nested ones only on their index's host", async () => {
+    const other = site.replace("127.0.0.1", "localhost");
+    files["/robots.txt"] = `Sitemap: ${other}/listed.xml\n`;
+    files["/listed.xml"] = index(`${other}/same-host.xml`, `${site}/other-host.xml`, "/relative.xml");
+    files["/same-host.xml"] = urlset(`${site}/found`);
+    files["/other-host.xml"] = urlset(`${site}/not-found`);
+    expect((await crawl()).paths).toEqual(["/", "/found"]);
+    expect(requested).not.toContain("/other-host.xml");
   });
 
   it("stops unpacking a compressed file at 5 MiB", async () => {

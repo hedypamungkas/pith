@@ -34,8 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/adapters-bullmq`: crawl-page jobs that fail for an infrastructure reason are
   tried 3 times with exponential backoff. Configure with `attempts` and `backoffMs`.
 - `@use-pith/core`: crawls can also start from a site's sitemaps with `sitemap: true` (SDK,
-  HTTP and MCP). It uses the sitemaps listed in robots.txt, or `/sitemap.xml`. Off by
-  default.
+  HTTP and MCP). It uses the sitemaps listed in robots.txt, or `/sitemap.xml`. It
+  follows sitemap indexes at most 2 levels deep, on the same host only. Off by default.
 - `@use-pith/core`: crawls retry a page that fails for a temporary reason (a timeout, a
   connection error, or a 429, 502, 503 or 504 response) up to 2 times, after about 1 s and
   2 s. Change it with `createEngine({ maxCrawlPageAttempts })`; 1 turns it off. The new
@@ -51,10 +51,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking for TypeScript users of `@use-pith/core/handlers`:** pith now uses zod 4, so the
-  exported request schemas are zod 4 types. Code that combines them with its own schemas
-  needs zod 4 too. Validation error messages follow zod 4's wording and issue codes.
+- **Breaking (`@use-pith/core/handlers`):** pith now uses zod 4, so the exported request
+  schemas are zod 4 schemas. If you extend them or combine them with your own schemas, move
+  those to zod 4 as well (`npm install zod@^4.6.7`, then follow https://zod.dev/v4/changelog);
+  zod 3 and zod 4 schemas cannot be mixed. If you only call the handlers, or use the SDK,
+  HTTP server or MCP server, no code change is needed. Validation error messages follow zod
+  4's wording and issue codes, so do not match on the old text.
 - `@use-pith/core/mcp` no longer needs `zod-to-json-schema`; you can uninstall it.
+- Raised minimum versions, so an install no longer accepts releases with known security
+  advisories: `@use-pith/core` now needs `@modelcontextprotocol/sdk` 1.32.0 and, on fastify 5,
+  `fastify` 5.12.6, if you use those optional peers. `@use-pith/adapters-bullmq` needs
+  `bullmq` 6.7.1.
 - `@use-pith/core`: crawl patterns now use minimatch 11. A path ending in `/`, such as
   `/blog/`, no longer matches a pattern ending in an optional group, such as `/blog/?(x)` or
   `/blog/*(x)`.

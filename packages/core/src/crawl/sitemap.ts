@@ -3,6 +3,8 @@ import { createGunzip } from "node:zlib";
 import { fetchBounded } from "./boundedFetch.js";
 
 const MAX_FILES = 10;
+/** How many sitemap indexes may lead to a file: index → index → sitemap. */
+const MAX_NESTING = 2;
 const MAX_BYTES_PER_FILE = 5 * 1024 * 1024; // compressed, and again once unpacked
 
 /** Unpack at most the size limit. Whatever was unpacked before an error (such as
@@ -47,10 +49,16 @@ export function* sitemapLocations(xml: string): Generator<string> {
   }
 }
 
+/** The host with its port, or null when `url` is not a full URL. */
+const hostOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).host : null);
+
 /**
  * Collect page URLs from a site's sitemaps, following sitemap indexes. Reads at
- * most 10 files of 5 MiB each and stops at `limit` pages. Missing or broken
- * sitemaps give an empty list; this never rejects.
+ * most 10 files of 5 MiB each, nested at most 2 levels deep, and stops at `limit`
+ * pages. Missing or broken sitemaps give an empty list; this never rejects.
+ *
+ * `sitemaps` may be on any host, because a site's robots.txt can point to a sitemap
+ * elsewhere. A file listed in an index must be on the same host as that index.
  *
  * `accept` returns the normalized URL of a page that is in the crawl's bounds, or
  * null for one that is not.
@@ -60,18 +68,22 @@ export async function collectSitemapUrls(
   limit: number,
   accept: (url: string) => string | null,
 ): Promise<string[]> {
-  const files = [...new Set(sitemaps)];
+  const files = [...new Set(sitemaps)].map((url) => ({ url, nesting: 0 }));
   const pages = new Set<string>();
   for (let i = 0; i < Math.min(files.length, MAX_FILES) && pages.size < limit; i++) {
-    let body = await fetchBounded(files[i]!, MAX_BYTES_PER_FILE);
+    const file = files[i]!;
+    let body = await fetchBounded(file.url, MAX_BYTES_PER_FILE);
     if (!body) continue;
     if (body[0] === 0x1f && body[1] === 0x8b) body = await gunzipBounded(body);
     const xml = body.toString("utf8");
     const isIndex = xml.includes("<sitemapindex");
     for (const location of sitemapLocations(xml)) {
       if (isIndex) {
-        if (files.length >= MAX_FILES) break;
-        if (!files.includes(location)) files.push(location);
+        if (file.nesting >= MAX_NESTING || files.length >= MAX_FILES) break;
+        if (hostOf(location) !== hostOf(file.url)) continue;
+        if (!files.some((known) => known.url === location)) {
+          files.push({ url: location, nesting: file.nesting + 1 });
+        }
       } else {
         const url = accept(location);
         if (url) pages.add(url);

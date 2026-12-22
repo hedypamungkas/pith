@@ -35,6 +35,15 @@ describe("connection normalization", () => {
     expect(out.maxRetriesPerRequest).toBeNull();
   });
 
+  it.each([normalizeQueueConnection, normalizeBlockingConnection])(
+    "$name keeps retryStrategy: null as never reconnect",
+    (normalize) => {
+      const out = normalize({ retryStrategy: null }) as { retryStrategy: (n: number) => unknown };
+      expect(out.retryStrategy(1)).toBeNull();
+      expect(normalize({})).not.toHaveProperty("retryStrategy");
+    },
+  );
+
   it("normalizeBlockingConnection does not mutate the caller's options", () => {
     const opts = { host: "127.0.0.1" } as { host: string; maxRetriesPerRequest?: number };
     normalizeBlockingConnection(opts);

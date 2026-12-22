@@ -1,3 +1,4 @@
+import type { ConnectionOptions } from "bullmq";
 import { Redis } from "ioredis";
 import type { RedisOptions } from "ioredis";
 
@@ -11,12 +12,22 @@ import type { RedisOptions } from "ioredis";
 export type QueueConnection = RedisOptions | Redis;
 
 /**
- * The producer (Queue) side tolerates either form; pass it through unchanged.
+ * ioredis accepts `retryStrategy: null` for "never reconnect"; BullMQ's types do
+ * not. A strategy that returns null means the same.
+ */
+function toBullMqOptions({ retryStrategy, ...options }: RedisOptions) {
+  return retryStrategy === undefined
+    ? options
+    : { ...options, retryStrategy: retryStrategy ?? (() => null) };
+}
+
+/**
+ * The producer (Queue) side tolerates either form.
  * (Queues only issue short request/response commands, so the default
  * `maxRetriesPerRequest` is fine.)
  */
-export function normalizeQueueConnection(connection: QueueConnection): QueueConnection {
-  return connection;
+export function normalizeQueueConnection(connection: QueueConnection): ConnectionOptions {
+  return connection instanceof Redis ? connection : toBullMqOptions(connection);
 }
 
 /**
@@ -29,7 +40,7 @@ export function normalizeQueueConnection(connection: QueueConnection): QueueConn
  */
 export function normalizeBlockingConnection(
   connection: QueueConnection,
-): QueueConnection {
+): ConnectionOptions {
   if (connection instanceof Redis) {
     // The adapter cannot mutate a host-owned instance, so a shared instance
     // MUST already be configured for BullMQ's blocking consumers. Reject a
@@ -46,5 +57,5 @@ export function normalizeBlockingConnection(
     }
     return connection;
   }
-  return { ...connection, maxRetriesPerRequest: null };
+  return { ...toBullMqOptions(connection), maxRetriesPerRequest: null };
 }

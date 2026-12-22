@@ -32,7 +32,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "bullmq": "^6.0.2",
+    "bullmq": "^6.7.1",
     "ioredis": "^6.2.0"
   },
   "peerDependencies": {
