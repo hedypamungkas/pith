@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `createScrapeProcessor` / `createExtractProcessor`, and the `createCrawlPageProcessor`
   processor. The in-process default stays behavior-identical to the prior inline path.
 
+### Fixed
+
+- `@use-pith/core`: Markdown output now keeps HTML data tables as GFM pipe tables
+  instead of one loose line per cell, and no longer drops `<header>` content
+  inside `<article>`/`<main>` or blocks whose class merely contains "promotion".
+
 ### Changed
 
 - The `release` workflow now publishes `@use-pith/adapters-bullmq` alongside core,
