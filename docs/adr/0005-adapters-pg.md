@@ -29,7 +29,7 @@ new PgCrawlStateStore(client), ... })`.
 
 - **Package boundary:** `pg` is a direct `dependency` of this package only.
   The core's `no-infra-on-import` smoke gate (and a tightened
-  `import/no-restricted-paths` zone) guarantee core never imports it.
+  `import-x/no-restricted-paths` zone) guarantee core never imports it.
 - **`Queryable` seam:** the adapters depend on a minimal
   `{ query, tx }` interface, not on `pg.Pool` directly. Prod wraps a `pg.Pool`;
   unit tests wrap `@electric-sql/pglite` (in-process Postgres via WASM) so the

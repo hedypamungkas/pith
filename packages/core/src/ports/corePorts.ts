@@ -42,10 +42,13 @@ export interface SnapshotStore {
 export interface CrawlStateStore {
   createCrawl(input: CreateCrawlInput): Promise<number>;
   markCrawlRunning(crawlId: string): Promise<void>;
+  /** Must not change a page that is already `success` or `failed`; the same goes for
+   *  `markPageFailed`. A job can finish after the crawl gave up on it. */
   markPageSuccess(pageId: number, requestId: string): Promise<void>;
   markPageFailed(pageId: number, requestId: string, lastError?: string): Promise<void>;
   markPagePaused(pageId: number, requestId: string, reason: string): Promise<void>;
   markPagePending(pageId: number): Promise<void>;
+  /** Must return `[]` and insert nothing once the crawl has finished. */
   insertDiscoveredPages(
     crawlId: string,
     maxPages: number,

@@ -94,6 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `@use-pith/core`, `@use-pith/adapters-pg`: a page job that finishes after the crawl gave
+  up on it no longer adds pages to the crawl or changes the page's outcome. Custom
+  `CrawlStateStore` implementations should follow the updated notes on `markPageSuccess`,
+  `markPageFailed` and `insertDiscoveredPages`.
 - `@use-pith/core`: a crawl no longer stays `running` forever when a page is blocked
   by `robots.txt`, is too thin for the static tier with no browser available, or hits
   any other page-level error. Infrastructure errors are still rethrown by the
