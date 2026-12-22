@@ -27,22 +27,35 @@ export type CrawlHandlerResult =
   | { crawlId: string }
   | { error: string; errorKind: "client" | "busy" };
 
+export const DEFAULT_MAX_CONCURRENT_CRAWLS = 10;
+
 /** Counts the crawls a host has running, so it can refuse new ones at a limit. */
 export class CrawlSlots {
-  private active = 0;
-
-  constructor(private readonly max: number) {
+  constructor(
+    private readonly max: number,
+    private readonly count = { active: 0 },
+  ) {
     if (!(max >= 1)) throw new Error("The concurrent crawl limit must be at least 1");
   }
 
   /** Returns a function that frees the slot, or null when all are taken. */
   tryAcquire(): (() => void) | null {
-    if (this.active + 1 > this.max) return null;
-    this.active += 1;
+    if (this.count.active + 1 > this.max) return null;
+    this.count.active += 1;
     return () => {
-      this.active -= 1;
+      this.count.active -= 1;
     };
   }
+}
+
+const countByEngine = new WeakMap<Engine, { active: number }>();
+
+/** Slots that share one count per engine, so an HTTP and an MCP server on the same
+ *  engine cannot run more crawls together than either allows. */
+export function crawlSlotsFor(engine: Engine, max = DEFAULT_MAX_CONCURRENT_CRAWLS): CrawlSlots {
+  const count = countByEngine.get(engine) ?? { active: 0 };
+  countByEngine.set(engine, count);
+  return new CrawlSlots(max, count);
 }
 
 /** Kicks off a crawl and returns its id immediately; the crawl runs to

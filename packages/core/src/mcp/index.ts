@@ -14,6 +14,7 @@ import {
   crawlResultsRequestSchema,
   handleGetCrawlResults,
 } from "../handlers/index.js";
+import { type CrawlSlots, crawlSlotsFor } from "../handlers/crawl.js";
 import { invalidRequestMessage } from "../handlers/requestLimits.js";
 import { clip } from "../lib/clip.js";
 
@@ -36,6 +37,10 @@ export interface McpServerOptions {
    * augmented with `cost_cents` + `budget_remaining_cents` (mirroring the
    * source's `buildToolResult`). Absent => cost-free responses (the default). */
   costOverlay?: CostOverlay;
+  /** How many crawls may run at once; more are refused with an error. Crawls started
+   *  by an HTTP server on the same engine count too. Default 10. Pass `Infinity`
+   *  for no limit. */
+  maxConcurrentCrawls?: number;
 }
 
 type ToolDef = {
@@ -105,6 +110,7 @@ async function dispatchTool(
   name: string,
   rawArgs: unknown,
   engine: Engine,
+  crawlSlots: CrawlSlots,
 ): Promise<ToolResult> {
   if (name === "scrape") {
     const range = scrapeToolSchema.safeParse(rawArgs);
@@ -127,7 +133,7 @@ async function dispatchTool(
     return ok({ requestId: result.requestId, ...(result.body ?? {}) });
   }
   if (name === "crawl") {
-    const r = await handleCrawlRequest(rawArgs, engine);
+    const r = await handleCrawlRequest(rawArgs, engine, crawlSlots);
     if ("error" in r) return err(r.error);
     return ok(r);
   }
@@ -167,8 +173,9 @@ export async function callTool(
   rawArgs: unknown,
   engine: Engine,
   costOverlay?: CostOverlay,
+  crawlSlots: CrawlSlots = crawlSlotsFor(engine),
 ): Promise<ToolResult> {
-  const result = await dispatchTool(name, rawArgs, engine);
+  const result = await dispatchTool(name, rawArgs, engine, crawlSlots);
   if (costOverlay && !result.isError && result.structuredContent !== undefined) {
     return applyCostOverlay(result, costOverlay);
   }
@@ -222,6 +229,7 @@ async function applyCostOverlay(
  */
 export async function buildMcpServer(options: McpServerOptions): Promise<Server> {
   const { engine, costOverlay } = options;
+  const crawlSlots = crawlSlotsFor(engine, options.maxConcurrentCrawls);
   const { Server } = await import("@modelcontextprotocol/sdk/server/index.js");
   const {
     ListToolsRequestSchema,
@@ -267,6 +275,7 @@ export async function buildMcpServer(options: McpServerOptions): Promise<Server>
       request.params.arguments ?? {},
       engine,
       costOverlay,
+      crawlSlots,
     );
     void _structured;
     return result;

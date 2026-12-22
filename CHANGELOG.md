@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `@use-pith/core/mcp`: at most 10 crawls run at once; the `crawl` tool refuses more with an
+  error. Change it with `buildMcpServer({ maxConcurrentCrawls })`. HTTP and MCP servers on
+  the same engine share one count.
 - `@use-pith/core`: HTTP and MCP requests now have size limits: 100 patterns per crawl list,
   500 characters per pattern and 1,000 `{a,b}` alternatives per list; 50,000 characters of
   JSON for an extraction schema; 8,192 characters for a URL; 2,000 for a search query.
