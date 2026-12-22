@@ -10,7 +10,6 @@ import { createEngine, createExtractionBackend } from "../../src/index.js";
 import { fieldsMatch } from "../../src/extract/fieldMatch.js";
 import {
   BAD_RESPONSES,
-  KNOWN_HEADLINE_GAPS,
   PRICING_PAGE,
   REPLAY_PAGES,
   correctResponse,
@@ -32,8 +31,7 @@ import { startReplayServer, type Reply, type ReplayServer } from "./replayServer
 const BARS = {
   contentChecks: 1,
   fieldAccuracy: 1,
-  /** 18 of 23; the other 5 are exactly KNOWN_HEADLINE_GAPS. */
-  genuineCitations: 0.78,
+  genuineCitations: 1,
   badResponsesCaught: 1,
 };
 
@@ -73,10 +71,7 @@ describe("pipeline accuracy (replay, no live model)", () => {
     let total = 0;
     for (const page of REPLAY_PAGES) {
       const { markdown } = await createEngine().scrape(server.pageUrl(page.name));
-      const gaps = KNOWN_HEADLINE_GAPS.filter((g) => g.startsWith(`${page.name}.`)).map(
-        (g) => page.quotes[g.slice(page.name.length + 1)],
-      );
-      for (const s of page.keeps.filter((k) => !gaps.includes(k))) {
+      for (const s of page.keeps) {
         total++;
         if (!markdown.includes(s)) failures.push(`${page.name}: lost "${s}"`);
       }
@@ -114,7 +109,7 @@ describe("pipeline accuracy (replay, no live model)", () => {
     );
     expect(wrongFields).toEqual([]);
     expect(misflagged).toEqual([]);
-    expect(unverified).toEqual(KNOWN_HEADLINE_GAPS);
+    expect(unverified).toEqual([]);
     expect(accuracy).toBeGreaterThanOrEqual(BARS.fieldAccuracy);
     expect(citations).toBeGreaterThanOrEqual(BARS.genuineCitations);
   });

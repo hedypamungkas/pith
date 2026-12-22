@@ -50,6 +50,62 @@ function stripBoilerplate(document: Document): void {
   });
 }
 
+const normalize = (s: string | null): string => (s ?? "").replace(/\s+/g, " ").trim();
+
+const words = (s: string): string[] =>
+  s
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+interface Heading {
+  text: string;
+  inContent: boolean;
+}
+
+/** Must run before Readability, which rewrites the document. */
+function collectHeadings(document: Document): Heading[] {
+  return ["h1", "h2"].flatMap((tag) =>
+    Array.from(document.querySelectorAll(tag), (el) => ({
+      text: normalize(el.textContent),
+      inContent: el.closest("article, main") !== null,
+    })).filter((h) => h.text !== ""),
+  );
+}
+
+/**
+ * The headline Readability left out, or null if there is none to restore. It
+ * drops a heading that resembles the page title, because Reader View prints the
+ * title separately, and one outside the element it picks as the article. Our
+ * callers read only the body, so either way the headline would be lost.
+ */
+function missingHeadline(
+  headings: Heading[],
+  title: string,
+  content: Element,
+): string | null {
+  const titleWords = new Set(words(title));
+  const headline = headings.find(({ text, inContent }) => {
+    if (text.toLowerCase() === title.toLowerCase()) return true;
+    // Outside the content, a partial match is more likely the site's name.
+    if (!inContent) return false;
+    const w = words(text);
+    return w.length > 0 && w.filter((x) => titleWords.has(x)).length / w.length > 0.75;
+  })?.text;
+  if (!headline) return null;
+  const present = Array.from(content.querySelectorAll("h1, h2, h3, h4, h5, h6, p")).some(
+    (el) => normalize(el.textContent).toLowerCase() === headline.toLowerCase(),
+  );
+  return present ? null : headline;
+}
+
+/** Built through the DOM so the text is escaped as HTML, then as Markdown. */
+function headingHtml(dom: JSDOM, text: string): string {
+  const h1 = dom.window.document.createElement("h1");
+  h1.textContent = text;
+  return h1.outerHTML;
+}
+
 export interface ExtractedContent {
   title: string | null;
   markdown: string;
@@ -65,7 +121,10 @@ export function htmlToMarkdown(html: string, url: string): ExtractedContent {
   const dom = new JSDOM(html, { url });
   stripBoilerplate(dom.window.document);
 
-  const reader = new Readability(dom.window.document);
+  const headings = collectHeadings(dom.window.document);
+  const reader = new Readability<Element>(dom.window.document, {
+    serializer: (el) => el as Element,
+  });
   const article = reader.parse();
 
   if (!article || !article.content) {
@@ -82,10 +141,18 @@ export function htmlToMarkdown(html: string, url: string): ExtractedContent {
     };
   }
 
-  const markdown = turndown.turndown(article.content).trim();
+  const headline = missingHeadline(
+    headings,
+    normalize(article.title ?? ""),
+    article.content,
+  );
+  const markdown = turndown.turndown(article.content.innerHTML).trim();
+  const text = (article.textContent ?? "").trim();
   return {
     title: article.title ?? null,
-    markdown,
-    text: (article.textContent ?? "").trim(),
+    markdown: headline
+      ? `${turndown.turndown(headingHtml(dom, headline))}\n\n${markdown}`
+      : markdown,
+    text: headline ? `${headline}\n\n${text}` : text,
   };
 }
