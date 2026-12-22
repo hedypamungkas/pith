@@ -59,8 +59,8 @@ const { data, confidence, citations, flaggedFields } = await backend.extract(
 | Face | Import | What it is |
 |---|---|---|
 | **SDK** | `@use-pith/core` | `createEngine()` — call `scrape` / `crawl` / `extract` / `search` in-process. |
-| **HTTP** | `@use-pith/core/http` | `createServer({ engine })` — a Fastify app exposing `/health` + `/v1/scrape`, `/v1/crawl`, `/v1/crawl/:id`, `/v1/search`, `/v1/extract`. See [`docs/openapi.yaml`](./docs/openapi.yaml). |
-| **MCP** | `@use-pith/core/mcp` | `buildMcpServer({ engine })` — 5 tools: `scrape`, `search`, `crawl`, `get_crawl_status`, `extract`. Speaks the MCP protocol to any client. |
+| **HTTP** | `@use-pith/core/http` | `createServer({ engine })` — a Fastify app exposing `/health` + `/v1/scrape`, `/v1/crawl`, `/v1/crawl/:id`, `/v1/crawl/:id/results`, `/v1/search`, `/v1/extract`. See [`docs/openapi.yaml`](./docs/openapi.yaml). |
+| **MCP** | `@use-pith/core/mcp` | `buildMcpServer({ engine })` — 6 tools: `scrape`, `search`, `crawl`, `get_crawl_status`, `get_crawl_results`, `extract`. Speaks the MCP protocol to any client. |
 
 ```ts
 // HTTP
@@ -88,7 +88,7 @@ const server = await buildMcpServer({ engine: createEngine() });
 }
 ```
 
-The 5 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `extract`) then appear in the client. Full setup in [`examples/mcp/`](./examples/mcp).
+The 6 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `get_crawl_results`, `extract`) then appear in the client. Full setup in [`examples/mcp/`](./examples/mcp).
 
 ## Configuration
 
