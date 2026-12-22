@@ -13,7 +13,9 @@ version: 2
 # does it, and needs both the "Allow auto-merge" repo setting and the rule on
 # `main` that requires CI.
 updates:
-  # --- npm: minor + patch (grouped, auto-merged) ---
+  # --- npm: minor + patch grouped (auto-merged); majors fall outside the group
+  # and get one PR each (manual). One entry only: Dependabot rejects two for the
+  # same ecosystem and directory. ---
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -23,26 +25,11 @@ updates:
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
-    allow:
-      - update-type: "version-update:semver-minor"
-      - update-type: "version-update:semver-patch"
     groups:
       npm-minor-and-patch:
         update-types:
           - "minor"
           - "patch"
-  # --- npm: major (manual review, one PR per breaking bump) ---
-  - package-ecosystem: "npm"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-      include: "scope"
-    allow:
-      - update-type: "version-update:semver-major"
 
   # --- GitHub Actions: grouped minor/patch + individual major, all manual ---
   - package-ecosystem: "github-actions"
