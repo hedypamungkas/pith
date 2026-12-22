@@ -57,6 +57,29 @@ export async function startCrawlTestSite(): Promise<CrawlTestSiteHandle> {
   return listen(server);
 }
 
+/** / -> /private/x (disallowed by robots.txt), /thin (too little text for the
+ *  static tier) and /ok, for "one bad page must not stall the crawl" tests. */
+export async function startMixedOutcomeTestSite(): Promise<CrawlTestSiteHandle> {
+  const server = createServer((req, res) => {
+    const path = req.url ?? "/";
+    if (path === "/robots.txt") {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("User-agent: *\nDisallow: /private\n");
+      return;
+    }
+    const body: Record<string, string> = {
+      "/": page("Root", ["/private/x", "/thin", "/ok"]),
+      "/private/x": page("Private", []),
+      "/thin": "<!doctype html><html><body><main>tiny</main></body></html>",
+      "/ok": page("Ok", []),
+    };
+    res.writeHead(body[path] ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(body[path] ?? "not found");
+  });
+
+  return listen(server);
+}
+
 export const AUTH_COOKIE_NAME = "session";
 export const AUTH_COOKIE_VALUE = "authed-value";
 
