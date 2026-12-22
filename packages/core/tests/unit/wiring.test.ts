@@ -11,7 +11,7 @@ describe("createEngine wiring", () => {
     const engine = createEngine();
     expect(engine.ports.clock()).toBeInstanceOf(Date);
     expect(engine.ports.costRecorder.hasCostEventForRequest("req_1")).toBe(false);
-    expect(engine.ports.robotsResolver.isAllowed("https://example.com")).toBe(true);
+    expect(engine.ports.robotsResolver.isAllowed).toBeTypeOf("function");
   });
 
   it("merges caller overrides over the null defaults", () => {

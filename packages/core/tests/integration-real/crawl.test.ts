@@ -11,7 +11,7 @@ vi.mock("../../src/fetch/ssrfGuard.js", async (importOriginal) => {
   return { ...actual, assertPublicHost: vi.fn().mockResolvedValue(undefined) };
 });
 
-import { createEngine, createRobotsResolver } from "../../src/index.js";
+import { createEngine } from "../../src/index.js";
 
 describe("createEngine crawl (in-process)", () => {
   let site: CrawlTestSiteHandle;
@@ -50,7 +50,7 @@ describe("createEngine crawl (in-process)", () => {
   it("finishes when child pages are robots-blocked or too thin", async () => {
     const mixed = await startMixedOutcomeTestSite();
     try {
-      const engine = createEngine({ robotsResolver: createRobotsResolver() });
+      const engine = createEngine();
       const handle = await engine.crawl(`${mixed.url}/`, { maxDepth: 1, maxPages: 10 });
       const status = await handle.wait();
       expect(status).toMatchObject({ status: "partial", pagesTotal: 4, pagesPending: 0 });
