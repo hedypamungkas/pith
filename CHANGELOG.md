@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `@use-pith/core`: crawl patterns now use minimatch 11. A path ending in `/`, such as
+  `/blog/`, no longer matches a pattern ending in an optional group, such as `/blog/?(x)` or
+  `/blog/*(x)`.
 - The `release` workflow now publishes `@use-pith/adapters-bullmq` alongside core,
   adapters-pg, and adapters-minio.
 - `@use-pith/core`: `CrawlHandle.wait()` no longer rejects because of a page. A page
