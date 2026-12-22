@@ -347,10 +347,13 @@ function unconfiguredJobQueue(): JobQueue {
  *  maxStalenessSeconds) than the stored row, so two concurrent scrapes of a new
  *  URL can't let a last-write-wins downgrade — the in-process equivalent of the
  *  source's `LEAST()` + `CASE` inside `ON CONFLICT DO UPDATE`. Serialized per
- *  URL via a promise-mutex (the `FOR UPDATE` row lock). */
+ *  URL via a promise-mutex (the `FOR UPDATE` row lock). Holds at most
+ *  `maxEntries` pages and drops the least recently recorded one first. */
 export class InMemoryFreshnessCache implements FreshnessCache {
   private readonly cache = new Map<string, FreshnessRecord>();
   private readonly locks = new Map<string, Promise<void>>();
+
+  constructor(private readonly maxEntries = 500) {}
 
   async tryGet(url: string): Promise<FreshnessRecord | null> {
     return this.cache.get(url) ?? null;
@@ -363,10 +366,8 @@ export class InMemoryFreshnessCache implements FreshnessCache {
     const lock = new Promise<void>((resolve) => {
       release = resolve;
     });
-    this.locks.set(
-      input.url,
-      prev.then(() => lock),
-    );
+    const tail = prev.then(() => lock);
+    this.locks.set(input.url, tail);
     await prev;
     try {
       const existing = this.cache.get(input.url);
@@ -375,6 +376,7 @@ export class InMemoryFreshnessCache implements FreshnessCache {
       const adopt =
         storedMax === undefined || input.requestedTierMaxStalenessSeconds < storedMax;
       const watchedMax = adopt ? input.requestedTierMaxStalenessSeconds : storedMax!;
+      this.cache.delete(input.url); // re-inserting moves the entry to the end
       this.cache.set(input.url, {
         url: input.url,
         watchedTier: adopt ? input.requestedTier : existing!.watchedTier,
@@ -386,8 +388,12 @@ export class InMemoryFreshnessCache implements FreshnessCache {
         nextDueAt: new Date(input.crawledAt.getTime() + watchedMax * 1000),
         content: input.content,
       });
+      if (this.cache.size > this.maxEntries) {
+        this.cache.delete(this.cache.keys().next().value!);
+      }
     } finally {
       release();
+      if (this.locks.get(input.url) === tail) this.locks.delete(input.url);
     }
   }
 

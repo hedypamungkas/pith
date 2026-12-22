@@ -48,9 +48,9 @@ paths:
       summary: Fetch a single URL and return clean Markdown
       description: >
         Escalates from a static HTTP fetch to a headless browser render if
-        the static result looks like a JS-rendered SPA shell. Freshness-aware:
-        a repeat request within the tier's staleness window is served from
-        cache instead of re-fetching. Checked against the target's
+        the static result looks like a JS-rendered SPA shell. With
+        freshnessTier set, a repeat request within the tier's staleness
+        window is served from cache instead of re-fetching. Checked against the target's
         robots.txt (see `ignoreRobotsTxt` to opt out — every use is logged).
       requestBody:
         required: true
@@ -405,7 +405,9 @@ components:
         freshnessTier:
           allOf:
             - $ref: "#/components/schemas/FreshnessTier"
-          default: standard
+          description: >
+            Serve a cached copy that is fresh enough for this tier. Omit to
+            always fetch. An unknown tier is a 400.
         budget_cents:
           type: integer
           minimum: 0
@@ -440,7 +442,12 @@ components:
           type: string
           format: date-time
         freshness:
-          $ref: "#/components/schemas/Freshness"
+          allOf:
+            - $ref: "#/components/schemas/Freshness"
+          description: Present only when freshnessTier was set.
+        fromCache:
+          type: boolean
+          description: Present only when freshnessTier was set.
         budgetDegradation:
           $ref: "#/components/schemas/BudgetDegradation"
 
