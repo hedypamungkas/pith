@@ -9,7 +9,7 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=18.18.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "npm run build -w @use-pith/core && npm run build -w @use-pith/adapters-pg && npm run build -w @use-pith/adapters-minio && npm run build -w @use-pith/adapters-bullmq",

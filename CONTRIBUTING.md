@@ -10,6 +10,8 @@ Thanks for considering a contribution. Pith is an open-source web-for-LLMs engin
 
 ## Development
 
+Requires Node.js 22.22.2+, 24.15+ or 26+. `nvm use` picks a supported version.
+
 ```bash
 git clone … && cd pith
 npm install                 # workspaces install
