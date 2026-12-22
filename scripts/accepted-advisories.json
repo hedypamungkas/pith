@@ -1,0 +1,32 @@
+[
+  {
+    "id": "GHSA-vcc3-ghjq-m6fr",
+    "package": "decode-uri-component",
+    "reason": "Pulled in by minio, which only builds query strings. The flaw is in decoding them. No fixed minio release yet.",
+    "reviewBy": "2027-01-23"
+  },
+  {
+    "id": "GHSA-qr28-fpjm-wq7f",
+    "package": "decode-uri-component",
+    "reason": "Pulled in by minio, which only builds query strings. The flaw is in decoding them. No fixed minio release yet.",
+    "reviewBy": "2027-01-23"
+  },
+  {
+    "id": "GHSA-528h-pc64-c93x",
+    "package": "stream-json",
+    "reason": "Pulled in by minio, which uses this package only for bucket notifications. Pith does not use those. No fixed minio release yet.",
+    "reviewBy": "2027-01-23"
+  },
+  {
+    "id": "GHSA-hqr4-qq8f-hg3x",
+    "package": "stream-json",
+    "reason": "Pulled in by minio, which uses this package only for bucket notifications. Pith does not use those. No fixed minio release yet.",
+    "reviewBy": "2027-01-23"
+  },
+  {
+    "id": "GHSA-mjw6-4jj6-33hc",
+    "package": "stream-json",
+    "reason": "Pulled in by minio, which uses this package only for bucket notifications. Pith does not use those. No fixed minio release yet.",
+    "reviewBy": "2027-01-23"
+  }
+]

@@ -1,0 +1,29 @@
+name: audit-check
+
+# Fails on security advisories that are not listed, with a reason and a review
+# date, in scripts/accepted-advisories.json. Not a required check: a new advisory
+# should not block unrelated work.
+on:
+  schedule:
+    - cron: "47 6 * * *"
+  pull_request:
+    paths:
+      - package-lock.json
+      - scripts/accepted-advisories.json
+      - scripts/audit-check.mjs
+      - .github/workflows/audit-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Security advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/audit-check.mjs
