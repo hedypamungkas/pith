@@ -21,12 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `createScrapeProcessor` / `createExtractProcessor`, and the `createCrawlPageProcessor`
   processor. The in-process default stays behavior-identical to the prior inline path.
 
-### Fixed
-
-- `@use-pith/core`: Markdown output now keeps HTML data tables as GFM pipe tables
-  instead of one loose line per cell, and no longer drops `<header>` content
-  inside `<article>`/`<main>` or blocks whose class merely contains "promotion".
-
 ### Changed
 
 - The `release` workflow now publishes `@use-pith/adapters-bullmq` alongside core,
@@ -50,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crawl-page processor, so queues such as BullMQ can retry the job first.
   Child pages whose parent job's result was lost (for example a BullMQ worker killed
   mid-job) are now picked up again instead of leaving the crawl stuck.
+- `@use-pith/core`: Markdown output now keeps HTML data tables as GFM pipe tables
+  instead of one loose line per cell, and no longer drops `<header>` content
+  inside `<article>`/`<main>` or blocks whose class merely contains "promotion".
 
 ## [0.1.2] - 2026-07-27
 
