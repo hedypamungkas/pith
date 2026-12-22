@@ -19,7 +19,7 @@ Requires Node.js 22.22.2+, 24.15+ or 26+.
 npm install @use-pith/core
 # optional peers, installed only if you use that face:
 npm install fastify               # for @use-pith/core/http
-npm install @modelcontextprotocol/sdk zod-to-json-schema  # for @use-pith/core/mcp
+npm install @modelcontextprotocol/sdk                     # for @use-pith/core/mcp
 npm install playwright            # for the headless fetch tier
 ```
 

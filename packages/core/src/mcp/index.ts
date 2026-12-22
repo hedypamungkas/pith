@@ -214,9 +214,9 @@ async function applyCostOverlay(
  * `@use-pith/core/mcp` — the optional MCP face over the same handlers the HTTP face
  * uses (one request-handling core, two transports). Uses the SDK's low-level
  * `Server` + `setRequestHandler` API deliberately (registerTool's zod-compat
- * layer is brittle against some zod versions). `@modelcontextprotocol/sdk` and
- * `zod-to-json-schema` are dynamic imports (optional peers), so the main
- * `@use-pith/core` entry never requires them.
+ * layer is brittle against some zod versions). `@modelcontextprotocol/sdk` is a
+ * dynamic import (optional peer), so the main `@use-pith/core` entry never
+ * requires it.
  */
 export async function buildMcpServer(options: McpServerOptions): Promise<Server> {
   const { engine, costOverlay } = options;
@@ -225,12 +225,10 @@ export async function buildMcpServer(options: McpServerOptions): Promise<Server>
     ListToolsRequestSchema,
     CallToolRequestSchema,
   } = await import("@modelcontextprotocol/sdk/types.js");
-  const { zodToJsonSchema } = await import("zod-to-json-schema");
 
-  // Cast the schema through never: zodToJsonSchema's generic over the Zod type
-  // instantiates excessively deep under strict NodeNext. The runtime result is a
-  // plain JSON Schema object either way.
-  const toSchema = (schema: z.ZodType): unknown => zodToJsonSchema(schema as never);
+  // "input" keeps fields that have a default optional for the caller.
+  const toSchema = (schema: z.ZodType): unknown =>
+    z.toJSONSchema(schema, { io: "input", target: "draft-7" });
 
   const TOOLS: ToolDef[] = [
     { name: "scrape", description: "Scrape a URL to clean markdown. Long pages are cut at max_length; to read on, call again with start_index set to next_start_index. Set freshnessTier (such as \"standard\") on every call to read on from a cached copy instead of fetching again.", inputSchema: toSchema(scrapeToolSchema) },

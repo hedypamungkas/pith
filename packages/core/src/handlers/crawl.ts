@@ -97,7 +97,7 @@ export async function handleGetCrawlStatus(
 
 /** Coerced because HTTP query values arrive as strings. */
 export const crawlResultsRequestSchema = z.object({
-  crawlId: z.string().uuid(),
+  crawlId: z.guid(),
   limit: z.coerce.number().int().min(1).max(50).default(10),
   offset: z.coerce.number().int().min(0).default(0),
 });

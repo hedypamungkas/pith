@@ -8,7 +8,7 @@ import { publicError } from "./publicError.js";
 
 export const extractRequestSchema = z.object({
   url: z.string().url(),
-  schema: z.record(z.unknown()),
+  schema: z.record(z.string(), z.unknown()),
   budget_cents: z.number().int().min(0).optional(),
   ignoreRobotsTxt: z.boolean().default(false),
 });

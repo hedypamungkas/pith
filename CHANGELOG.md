@@ -51,6 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking (`@use-pith/core/handlers`):** pith now uses zod 4, so the exported request
+  schemas are zod 4 schemas. If you extend them or combine them with your own schemas, move
+  those to zod 4 as well (`npm install zod@^4.6.7`, then follow https://zod.dev/v4/changelog);
+  zod 3 and zod 4 schemas cannot be mixed. If you only call the handlers, or use the SDK,
+  HTTP server or MCP server, no code change is needed. Validation error messages follow zod
+  4's wording and issue codes, so do not match on the old text.
+- `@use-pith/core/mcp` no longer needs `zod-to-json-schema`; you can uninstall it.
 - Raised minimum versions, so an install no longer accepts releases with known security
   advisories: `@use-pith/core` now needs `@modelcontextprotocol/sdk` 1.32.0 and, on fastify 5,
   `fastify` 5.12.6, if you use those optional peers. `@use-pith/adapters-bullmq` needs

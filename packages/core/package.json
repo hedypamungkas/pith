@@ -37,7 +37,7 @@
     "minimatch": "^11.0.19",
     "robots-parser": "^3.1.2",
     "turndown": "^7.2.5",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -71,13 +71,11 @@
   "peerDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
     "fastify": "^4.28.1 || ^5.12.6",
-    "playwright": "^1.61.0",
-    "zod-to-json-schema": "^3.25.2"
+    "playwright": "^1.61.0"
   },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/sdk": { "optional": true },
     "fastify": { "optional": true },
-    "playwright": { "optional": true },
-    "zod-to-json-schema": { "optional": true }
+    "playwright": { "optional": true }
   }
 }
