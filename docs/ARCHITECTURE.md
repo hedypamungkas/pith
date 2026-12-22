@@ -17,7 +17,7 @@ Pith is **one core, three faces**, built on a ports-and-adapters (hexagonal) spi
 ```
 
 - **SDK** (`createEngine`) — call `scrape` / `crawl` / `extract` / `search` in-process. The primary surface.
-- **HTTP** (`@use-pith/core/http`) — `createServer({ engine })`, a Fastify app exposing `/health` + `/v1/*` (see [`openapi.yaml`](./openapi.yaml)). No built-in auth — gate it with your own Fastify middleware in front of the returned app.
+- **HTTP** (`@use-pith/core/http`) — `createServer({ engine })`, a Fastify app exposing `/health` + `/v1/*` (see [`openapi.yaml`](./openapi.yaml)). No auth by default; pass `auth` to require a token. At most 10 crawls run at once unless you change `maxConcurrentCrawls`.
 - **MCP** (`@use-pith/core/mcp`) — `buildMcpServer({ engine })`, 5 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `extract`). Optional cost overlay via `costOverlay`.
 
 The HTTP and MCP faces share the same pure request handlers as the SDK — one request-handling core, three transports. `fastify`, `@modelcontextprotocol/sdk`, and `playwright` are **optional peers**, dynamically imported only by the face that needs them, so an SDK-only consumer installs nothing extra.
