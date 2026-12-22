@@ -17,6 +17,6 @@
     "packages/*/src",
     "packages/*/tests",
     "packages/*/tsup.config.ts",
-    "vitest.workspace.ts"
+    "vitest.config.ts"
   ]
 }

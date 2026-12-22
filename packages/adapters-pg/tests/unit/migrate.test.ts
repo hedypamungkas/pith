@@ -25,6 +25,7 @@ describe("runMigrations", () => {
         "cost_events",
         "request_snapshots",
         "freshness",
+        "robots_overrides",
       ]),
     );
   });

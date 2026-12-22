@@ -42,10 +42,13 @@ export interface SnapshotStore {
 export interface CrawlStateStore {
   createCrawl(input: CreateCrawlInput): Promise<number>;
   markCrawlRunning(crawlId: string): Promise<void>;
+  /** Must not change a page that is already `success` or `failed`; the same goes for
+   *  `markPageFailed`. A job can finish after the crawl gave up on it. */
   markPageSuccess(pageId: number, requestId: string): Promise<void>;
   markPageFailed(pageId: number, requestId: string, lastError?: string): Promise<void>;
   markPagePaused(pageId: number, requestId: string, reason: string): Promise<void>;
   markPagePending(pageId: number): Promise<void>;
+  /** Must return `[]` and insert nothing once the crawl has finished. */
   insertDiscoveredPages(
     crawlId: string,
     maxPages: number,
@@ -176,6 +179,23 @@ export interface FreshnessCache {
 
 export type Clock = () => Date;
 
+/** One use of the robots.txt opt-out. */
+export interface RobotsOverride {
+  operation: "scrape" | "extract" | "crawl";
+  /** The URL the caller asked for. For a crawl, its root. */
+  url: string;
+  /** Set for crawls started with an `apiKeyId`. */
+  apiKeyId?: number;
+}
+
+/** Audit log of robots.txt opt-outs. */
+export interface RobotsOverrideLog {
+  /** Called once per scrape, extract or crawl that opts out, before anything is
+   *  fetched, whether or not robots.txt would have blocked the URL. If it rejects,
+   *  the call fails, so that no opt-out goes unrecorded. */
+  record(override: RobotsOverride): Promise<void> | void;
+}
+
 export interface CorePorts {
   costRecorder: CostRecorder;
   snapshotStore: SnapshotStore;
@@ -183,6 +203,8 @@ export interface CorePorts {
   contentStore: ContentStore;
   queue: JobQueue;
   robotsResolver: RobotsResolver;
+  /** Omit to keep no record of robots.txt opt-outs (the default). */
+  robotsOverrideLog?: RobotsOverrideLog;
   freshnessCache: FreshnessCache;
   clock: Clock;
 }

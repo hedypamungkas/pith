@@ -86,6 +86,10 @@ interface CrawlPageRow {
   completedAt: Date | null;
 }
 
+/** A page that succeeded or failed keeps that outcome. */
+const isSettled = (page: { status: PageStatus }): boolean =>
+  page.status === "success" || page.status === "failed";
+
 /** Full in-memory mirror of the source project's Postgres crawl state machine:
  *  crawl_jobs.status (queued→running→{complete|partial|failed}) and
  *  crawl_pages.status (pending→{success|failed|paused}, paused→pending).
@@ -136,7 +140,7 @@ class InMemoryCrawlStateStore implements CrawlStateStore {
 
   async markPageSuccess(pageId: number, requestId: string): Promise<void> {
     const p = this.pages.get(pageId);
-    if (p) {
+    if (p && !isSettled(p)) {
       p.status = "success";
       p.requestId = requestId;
       p.completedAt = new Date();
@@ -149,7 +153,7 @@ class InMemoryCrawlStateStore implements CrawlStateStore {
     lastError?: string,
   ): Promise<void> {
     const p = this.pages.get(pageId);
-    if (p) {
+    if (p && !isSettled(p)) {
       p.status = "failed";
       p.requestId = requestId;
       p.lastError = lastError ?? null;
@@ -213,6 +217,8 @@ class InMemoryCrawlStateStore implements CrawlStateStore {
     );
     await prev;
     try {
+      const job = this.jobs.get(crawlId);
+      if (job && job.status !== "queued" && job.status !== "running") return [];
       const existing = [...this.pages.values()].filter((p) => p.crawlId === crawlId);
       const seen = new Set(existing.map((p) => p.url));
       let slots = Math.max(0, maxPages - existing.length);

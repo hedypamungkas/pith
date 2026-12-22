@@ -29,6 +29,7 @@ Every host concern is an injectable port with an in-memory / no-op default. `cre
 | Port              | Responsibility                                                                | Null default (`createNullPorts`)                                   | Real adapter (optional)                                   |
 | ----------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
 | `costRecorder`    | per-attempt cost metering; `getCostCentsForRequest` for the MCP overlay       | `NoopCostRecorder` (records nothing)                               | Postgres `cost_events` ledger                             |
+| `robotsOverrideLog`| optional audit log of robots.txt opt-outs                                     | none (records nothing)                                             | Postgres `robots_overrides` table                         |
 | `snapshotStore`   | request inspection / replay snapshots                                         | `InMemorySnapshotStore`                                            | object store                                              |
 | `crawlStateStore` | crawl jobs/pages state machine; `maxPages` + dedup under a serialized section | `InMemoryCrawlStateStore` (full state machine + mutex)             | Postgres `crawl_jobs`/`crawl_pages`                       |
 | `contentStore`    | page-content blobs                                                            | `InMemoryContentStore`                                             | MinIO/S3                                                  |
@@ -44,7 +45,7 @@ The engine reads ports only through this interface — a real backend never touc
 Importing `@use-pith/core` and calling `createEngine()` must pull in **zero host infrastructure**. This is enforced two ways:
 
 1. **A smoke test** (`packages/core/tests/smoke/no-infra-on-import.test.ts`) that imports the package and asserts no infra module is reachable.
-2. **An ESLint rule** (`import/no-restricted-paths`) forbidding `packages/core/src/**` from importing `pg`, `ioredis`, `bullmq`, `minio`, `kafkajs`, or any module that constructs an infra client at load time.
+2. **ESLint rules** (`no-restricted-imports`, `import-x/no-restricted-paths`) forbidding `packages/core/src/**` from importing `pg`, `ioredis`, `bullmq`, `minio`, `kafkajs`, or any module that constructs an infra client at load time.
 
 The headless tier (Playwright) and the HTTP/MCP faces are **lazily** imported (`await import(...)`) so a static-only or SDK-only consumer pays nothing for them.
 

@@ -195,6 +195,13 @@ export function createCrawlPageProcessor(
     } catch {
       /* never break a crawl over cost recording */
     }
+
+    // The driver may have stopped waiting for this job and settled the page while it
+    // was being fetched. The result is then too late: storing it would change a
+    // finished crawl.
+    const current = await stateStore.getPageStatus(data.pageId);
+    if (current === "success" || current === "failed") return [];
+
     try {
       await contentStore.put(
         objectKeyForCrawlPage(data.crawlId, data.pageId),
@@ -415,12 +422,18 @@ export function pureCrawler(deps: PureCrawlerDeps) {
           // A job that broke after inserting its children never returned them.
           // Pick those pages up from the store, or they would stay pending and
           // block finalization. Each page is driven at most once.
-          const orphans = (await stateStore.listPages(crawlId)).filter(
-            (p) => p.status === "pending" && !driven.has(p.id),
-          );
+          const findOrphans = async () =>
+            (await stateStore.listPages(crawlId)).filter(
+              (p) => p.status === "pending" && !driven.has(p.id),
+            );
+          let orphans = await findOrphans();
           if (orphans.length === 0) {
-            await stateStore.finalizeCrawlIfDone(crawlId);
-            return (await stateStore.getCrawlStatus(crawlId)) ?? status;
+            const finalized = await stateStore.finalizeCrawlIfDone(crawlId);
+            // A late job can add pages just before the crawl is finalized.
+            if (!finalized) orphans = await findOrphans();
+            if (orphans.length === 0) {
+              return (await stateStore.getCrawlStatus(crawlId)) ?? status;
+            }
           }
           pending.push(
             ...orphans.map((p) => ({
