@@ -76,8 +76,10 @@ await workers.close();
   workers fed. (Scrape/extract are single awaits and ignore it.)
 - **Retries.** A crawl-page job that fails for an infrastructure reason is tried 3
   times, pausing about 1 s and then 2 s. Change this with `attempts` and `backoffMs`;
-  raise `waitTimeoutMs` too if the attempts need longer. Scrape and extract jobs run
-  once.
+  raise `waitTimeoutMs` too if the attempts need longer. The engine also runs a page
+  again after a temporary HTTP failure. `createEngine({ maxCrawlPageAttempts })`, 3 by
+  default, limits both together. Scrape and extract jobs run once, because repeating an
+  extract would bill the model again.
 - **Per-host limit.** The engine requests at most 4 crawl pages of one host at a time,
   even with a higher `concurrency`. Change it with
   `createEngine({ maxCrawlPagesPerHost })`.

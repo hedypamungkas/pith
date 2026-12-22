@@ -81,10 +81,12 @@ paths:
                 $ref: "#/components/schemas/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/RobotsDisallowed"
         "502":
           description: >
-            Upstream fetch failed on every available tier, or the URL is
-            disallowed by the target's robots.txt
+            The page could not be fetched (fetch_failed), or something else
+            failed (upstream_error)
           content:
             application/json:
               schema:
@@ -141,6 +143,8 @@ paths:
                 properties:
                   error:
                     type: string
+                  code:
+                    $ref: "#/components/schemas/ErrorCode"
                   errorKind:
                     type: string
                     enum: [busy]
@@ -202,6 +206,8 @@ paths:
                 properties:
                   error:
                     type: string
+                  code:
+                    $ref: "#/components/schemas/ErrorCode"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -215,6 +221,8 @@ paths:
                 properties:
                   error:
                     type: string
+                  code:
+                    $ref: "#/components/schemas/ErrorCode"
 
   /v1/search:
     post:
@@ -261,6 +269,8 @@ paths:
                 properties:
                   error:
                     type: string
+                  code:
+                    $ref: "#/components/schemas/ErrorCode"
 
   /v1/extract:
     post:
@@ -302,8 +312,12 @@ paths:
                 $ref: "#/components/schemas/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/RobotsDisallowed"
         "502":
-          description: Fetch or model call failed, or disallowed by robots.txt
+          description: >
+            The page could not be fetched (fetch_failed), or the model call
+            failed (upstream_error)
           content:
             application/json:
               schema:
@@ -317,6 +331,8 @@ paths:
                 properties:
                   error:
                     type: string
+                  code:
+                    $ref: "#/components/schemas/ErrorCode"
 
 components:
   securitySchemes:
@@ -338,6 +354,12 @@ components:
         format: uuid
 
   responses:
+    RobotsDisallowed:
+      description: The target's robots.txt disallows the URL (robots_disallowed)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RequestError"
     Unauthorized:
       description: >
         Missing or invalid token. Only returned when the server was created
@@ -350,6 +372,8 @@ components:
               error:
                 type: string
                 example: "Missing or invalid API key"
+              code:
+                $ref: "#/components/schemas/ErrorCode"
     NotFound:
       description: Resource not found
       content:
@@ -359,14 +383,36 @@ components:
             properties:
               error:
                 type: string
+              code:
+                $ref: "#/components/schemas/ErrorCode"
 
   schemas:
     ValidationError:
       type: object
       properties:
         error:
-          type: object
-          description: zod's flattened error shape (fieldErrors/formErrors)
+          type: string
+          description: What is wrong with the request
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+
+    ErrorCode:
+      type: string
+      description: >
+        Stable name for the error. Branch on this rather than on the text.
+      enum:
+        - invalid_request
+        - unknown_freshness_tier
+        - invalid_schema
+        - unauthorized
+        - robots_disallowed
+        - not_found
+        - too_many_crawls
+        - fetch_failed
+        - upstream_error
+        - not_configured
+        - auth_unavailable
+        - internal_error
 
     RequestError:
       type: object
@@ -376,6 +422,9 @@ components:
           format: uuid
         error:
           type: string
+          description: Text for people. Internal details are left out.
+        code:
+          $ref: "#/components/schemas/ErrorCode"
 
     FreshnessTier:
       type: string
