@@ -6,6 +6,8 @@
 npm install @use-pith/core
 ```
 
+Requires Node.js 22.22.2+, 24.15+ or 26+.
+
 ```ts
 import { createEngine } from "@use-pith/core";
 

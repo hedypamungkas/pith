@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unreachable file allows everything. To opt out, set `ignoreRobotsTxt` (HTTP, MCP,
   crawl, extract) or `skipRobotsCheck` (`scrape`) per call, or pass your own
   `robotsResolver` to `createEngine()`.
+- **Node.js 22.22.2+, 24.15+ or 26+ is now required** (`engines` said `>=18.18.0`).
+  jsdom 30 needs these versions, and importing `@use-pith/core` on Node 18 or 20 crashes.
+  The published 0.1.2 uses jsdom 24 and is not affected. CI now also tests Node 26 and
+  the oldest supported release.
 
 ### Fixed
 

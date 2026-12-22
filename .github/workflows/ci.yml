@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        # 22.22.2 is the oldest supported release (set by jsdom, see `engines`).
+        node: ["22.22.2", 24, 26]
     steps:
       - uses: actions/checkout@v7
 
