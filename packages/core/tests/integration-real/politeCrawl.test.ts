@@ -1,0 +1,103 @@
+import { createServer, type RequestListener, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createEngine, createRobotsHints } from "../../src/index.js";
+import { fetchBounded } from "../../src/crawl/boundedFetch.js";
+
+const guard = vi.hoisted(() => ({ assertPublicHost: vi.fn() }));
+vi.mock("../../src/fetch/ssrfGuard.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/fetch/ssrfGuard.js")>()),
+  assertPublicHost: guard.assertPublicHost,
+}));
+
+let server: Server | undefined;
+afterEach(async () => {
+  guard.assertPublicHost.mockReset();
+  server?.closeAllConnections();
+  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+  server = undefined;
+});
+async function serve(listener: RequestListener): Promise<string> {
+  server = createServer(listener);
+  await new Promise<void>((resolve) => server!.listen(0, resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+describe("Crawl-delay", () => {
+  /** A 3-page site that records when each page was requested. */
+  async function site(robots: string) {
+    const hits: number[] = [];
+    const url = await serve((req, res) => {
+      if (req.url === "/robots.txt") return void res.end(robots);
+      hits.push(Date.now());
+      res.writeHead(200, { "content-type": "text/html" });
+      const links = req.url === "/" ? '<a href="/a">a</a><a href="/b">b</a>' : "";
+      res.end(`<main><p>${"word ".repeat(80)}</p>${links}</main>`);
+    });
+    return { url, hits };
+  }
+  const gaps = (hits: number[]) => hits.slice(1).map((t, i) => t - hits[i]!);
+
+  it("spaces out page requests, and ignoreRobotsTxt turns that off", async () => {
+    const { url, hits } = await site("User-agent: *\nCrawl-delay: 0.3\n");
+    const engine = createEngine();
+    const status = await (await engine.crawl(`${url}/`, { maxDepth: 1 })).wait();
+    expect(status).toMatchObject({ status: "complete", pagesSucceeded: 3 });
+    for (const gap of gaps(hits)) expect(gap).toBeGreaterThanOrEqual(250);
+
+    hits.length = 0;
+    const start = Date.now();
+    await (await createEngine().crawl(`${url}/`, { maxDepth: 1, ignoreRobotsTxt: true })).wait();
+    expect(hits).toHaveLength(3);
+    expect(Date.now() - start).toBeLessThan(600);
+  });
+
+  it("prefers the group for Pith, caps long delays and survives odd input", async () => {
+    const robots: Record<string, string> = {};
+    const url = await serve((_req, res) => void res.end(robots.body));
+    const delay = async (body: string) => {
+      robots.body = body;
+      return createRobotsHints().crawlDelayMs(url); // a new instance has an empty cache
+    };
+    expect(await delay("User-agent: *\nCrawl-delay: 5\n\nUser-agent: pith-bot\nCrawl-delay: 2")).toBe(2000);
+    expect(await delay("User-agent: *\nCrawl-delay: 86400")).toBe(10_000);
+    expect(await delay("User-agent: *\nCrawl-delay: -5")).toBe(0);
+    expect(await delay("User-agent: *\nCrawl-delay: soon")).toBe(0);
+    expect(await delay("")).toBe(0);
+    expect(await createRobotsHints().crawlDelayMs("not a url")).toBe(0);
+  });
+});
+
+describe("fetchBounded", () => {
+  it("stops reading at the limit, even when the body never ends", async () => {
+    const url = await serve((_req, res) => {
+      const timer = setInterval(() => res.write("x".repeat(1000)), 1);
+      res.on("close", () => clearInterval(timer));
+    });
+    expect((await fetchBounded(url, 2500))?.length).toBe(2500);
+  });
+
+  it("checks every redirect hop with the SSRF guard", async () => {
+    const seen: string[] = [];
+    const url = await serve((req, res) => {
+      seen.push(req.url!);
+      res.writeHead(302, { location: "http://blocked.test/secret" }).end();
+    });
+    guard.assertPublicHost.mockImplementation(async (host: string) => {
+      if (host === "blocked.test") throw new Error("blocked");
+    });
+    expect(await fetchBounded(`${url}/start`, 100)).toBeNull();
+    expect(guard.assertPublicHost.mock.calls.map(([h]) => h)).toEqual(["127.0.0.1", "blocked.test"]);
+    expect(seen).toEqual(["/start"]);
+  });
+
+  it("returns null for errors, redirect loops and other schemes", async () => {
+    const url = await serve((req, res) => {
+      if (req.url === "/loop") return void res.writeHead(302, { location: "/loop" }).end();
+      res.writeHead(500).end();
+    });
+    expect(await fetchBounded(`${url}/500`, 100)).toBeNull();
+    expect(await fetchBounded(`${url}/loop`, 100)).toBeNull();
+    expect(await fetchBounded("file:///etc/hosts", 100)).toBeNull();
+  });
+});

@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core/http`: optional token authentication through `createServer({ auth })`.
   It takes a shared token or a function that checks one, and covers every route except
   `/health`. The server stays open by default.
+- `@use-pith/adapters-bullmq`: crawl-page jobs that fail for an infrastructure reason are
+  tried 3 times with exponential backoff. Configure with `attempts` and `backoffMs`.
 
 ### Changed
 
@@ -66,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max_length`.
 - `@use-pith/core`: scrapes with a `storageState` no longer use the freshness cache, which is
   keyed by URL only. `InMemoryFreshnessCache` now holds 500 pages by default.
+- `@use-pith/core`: crawls are gentler on sites. They honour `Crawl-delay` from robots.txt
+  (up to 10 seconds) and request at most 4 pages of one host at a time per engine. Change
+  the limit with `createEngine({ maxCrawlPagesPerHost })`. `ignoreRobotsTxt` also turns the
+  delay off.
 
 ### Fixed
 

@@ -116,6 +116,9 @@ export type ExtractProcessor = (data: ExtractJobData) => Promise<ExtractResult>;
 
 export interface RobotsResolver {
   isAllowed(url: string): Promise<boolean> | boolean;
+  /** Time to leave between page requests to the URL's host, in milliseconds.
+   *  Crawls use it unless `ignoreRobotsTxt` is set. Omit for no delay. */
+  crawlDelayMs?(url: string): Promise<number> | number;
 }
 
 /** A cached scrape, keyed by URL. `content` holds the full `ScrapeUrlResult` so

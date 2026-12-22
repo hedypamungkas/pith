@@ -8,6 +8,7 @@ import type {
   JobQueue,
 } from "./corePorts.js";
 import { NotConfiguredError } from "../errors.js";
+import { createRobotsHints } from "../crawl/robotsHints.js";
 import { createRobotsResolver } from "../fetch/robotsGuard.js";
 import type { ScrapeAttempt } from "../pricing.js";
 import type {
@@ -419,7 +420,7 @@ export function createNullPorts(): CorePorts {
     crawlStateStore: new InMemoryCrawlStateStore(),
     contentStore: new InMemoryContentStore(),
     queue: unconfiguredJobQueue(),
-    robotsResolver: createRobotsResolver(),
+    robotsResolver: { ...createRobotsResolver(), ...createRobotsHints() },
     freshnessCache: new InMemoryFreshnessCache(),
     clock: () => new Date(),
   };

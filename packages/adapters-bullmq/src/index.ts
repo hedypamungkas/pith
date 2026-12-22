@@ -37,7 +37,12 @@ export {
 export type { QueueConnection } from "./connection.js";
 export { normalizeQueueConnection, normalizeBlockingConnection } from "./connection.js";
 
-export { BullMqJobQueue, createBullMqJobQueue } from "./bullMqJobQueue.js";
+export {
+  BullMqJobQueue,
+  createBullMqJobQueue,
+  DEFAULT_CRAWL_ATTEMPTS,
+  DEFAULT_CRAWL_BACKOFF_MS,
+} from "./bullMqJobQueue.js";
 export type { BullMqJobQueueOptions } from "./bullMqJobQueue.js";
 export type { SealedSession } from "./sessionSealing.js";
 
