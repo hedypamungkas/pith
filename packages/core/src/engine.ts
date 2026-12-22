@@ -41,6 +41,10 @@ export interface EngineOptions extends Partial<CorePorts> {
   /** Most crawl pages requested at once from one host, across all crawls of this
    *  engine. Default {@link DEFAULT_MAX_CRAWL_PAGES_PER_HOST}. */
   maxCrawlPagesPerHost?: number;
+  /** Most times a crawl fetches one page when it fails for a temporary reason (a
+   *  timeout, a connection error, or a 429, 502, 503 or 504 response). Default
+   *  `DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS` (3); 1 turns retries off. */
+  maxCrawlPageAttempts?: number;
 }
 
 export const DEFAULT_MAX_CRAWL_PAGES_PER_HOST = 4;
@@ -210,6 +214,7 @@ export function createEngine(options: EngineOptions = {}): Engine {
     costRecorder: ports.costRecorder,
     queue: ports.queue,
     pacer: new HostPacer(options.maxCrawlPagesPerHost ?? DEFAULT_MAX_CRAWL_PAGES_PER_HOST),
+    maxPageAttempts: options.maxCrawlPageAttempts,
     crawlDelayMs: ports.robotsResolver.crawlDelayMs?.bind(ports.robotsResolver),
     sitemaps: ports.robotsResolver.sitemaps?.bind(ports.robotsResolver),
   });

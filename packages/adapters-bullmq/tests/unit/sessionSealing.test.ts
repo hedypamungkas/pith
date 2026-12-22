@@ -36,4 +36,22 @@ describe("session sealing", () => {
     expect(() => openSession(sealed, undefined)).toThrow(UnrecoverableError);
     expect(() => openSession(sealed, cipher())).toThrow(UnrecoverableError);
   });
+
+  it("still opens a job queued before sessions were encrypted", () => {
+    const old = JSON.parse(JSON.stringify({ url: "u", storageState }));
+    expect(openSession(old, cipher())).toEqual({ url: "u", storageState });
+    expect(openSession(old, undefined)).toEqual({ url: "u", storageState });
+  });
+
+  it("keeps session values out of its error messages", () => {
+    const sealed = sealSession({ storageState }, cipher());
+    for (const fail of [
+      () => sealSession({ storageState }, undefined),
+      () => openSession(sealed, undefined),
+      () => openSession(sealed, cipher()),
+    ]) {
+      expect(fail).toThrow(/sessionCipher/);
+      expect(fail).not.toThrow(/plain-value/);
+    }
+  });
 });

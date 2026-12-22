@@ -80,4 +80,8 @@ export interface CrawlPageJobData extends CrawlBounds {
   url: string;
   depth: number;
   storageState?: StorageState;
+  /** How many more times the crawl driver will run this page if it fails for a
+   *  temporary reason. Above 0, the processor then leaves the page `pending` for the
+   *  driver instead of marking it failed. Omitted means 0. */
+  retriesLeft?: number;
 }

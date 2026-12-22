@@ -90,6 +90,7 @@ export {
 export {
   pureCrawler,
   createCrawlPageProcessor,
+  DEFAULT_MAX_CRAWL_PAGE_ATTEMPTS,
   type CrawlHandle,
   type CrawlKickoffOptions,
   type CrawlProcessorDeps,

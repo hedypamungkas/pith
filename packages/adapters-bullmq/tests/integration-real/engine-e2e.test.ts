@@ -4,6 +4,7 @@ import {
   createNullPorts,
   createScrapeProcessor,
   createCrawlPageProcessor,
+  ScrapeAllTiersFailedError,
   centsForTier,
   type ScrapeUrlResult,
 } from "@use-pith/core";
@@ -113,6 +114,41 @@ describe.skipIf(!process.env.REDIS_URL)(
         }
       },
     );
+
+    it("shares one fetch limit between page retries and job retries", async () => {
+      const base = createNullPorts();
+      let fetches = 0;
+      const crawlPage = createCrawlPageProcessor({
+        scrape: async (url) => {
+          fetches += 1;
+          if (fetches % 2 === 1) throw new Error("connection reset");
+          throw new ScrapeAllTiersFailedError(url, [], true);
+        },
+        stateStore: base.crawlStateStore,
+        contentStore: base.contentStore,
+      });
+      const prefix = `pith-shared-limit-${process.pid}`;
+      const queue = new BullMqJobQueue(redis.connection, { prefix, backoffMs: 10 });
+      const unused = async () => {
+        throw new Error("not used");
+      };
+      const workers = runWorkers(redis.connection, {
+        scrape: unused,
+        crawlPage,
+        extract: unused,
+        prefix,
+      });
+      await Promise.all([queue.ready(), workers.ready()]);
+      try {
+        const engine = createEngine({ ...base, robotsResolver: { isAllowed: () => true }, queue });
+        const handle = await engine.crawl("https://x.test/", { maxDepth: 0 });
+        expect(await handle.wait()).toMatchObject({ status: "failed", pagesTotal: 1, pagesFailed: 1 });
+        expect(fetches).toBe(3);
+      } finally {
+        await workers.close();
+        await queue.close();
+      }
+    });
 
     it("crawls a 3-page graph through Redis workers to a terminal status", async () => {
       const base = createNullPorts();
