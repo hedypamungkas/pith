@@ -37,6 +37,7 @@ console.log(page.markdown);
 // Crawl: same-domain bounded, dedup, worker-death resumable.
 const handle = await pith.crawl("https://example.com", { maxDepth: 2, maxPages: 25 });
 const status = await handle.wait();   // drains to a terminal status
+// Add `sitemap: true` to also start from the pages in the site's sitemaps.
 
 // Structured extract + verifiable citations (needs a backend — see below).
 const backend = createEngine({

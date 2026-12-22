@@ -119,6 +119,9 @@ export interface RobotsResolver {
   /** Time to leave between page requests to the URL's host, in milliseconds.
    *  Crawls use it unless `ignoreRobotsTxt` is set. Omit for no delay. */
   crawlDelayMs?(url: string): Promise<number> | number;
+  /** Sitemap URLs that the site's robots.txt lists. Without any, a crawl that asks
+   *  for sitemaps tries `/sitemap.xml`. */
+  sitemaps?(url: string): Promise<string[]> | string[];
 }
 
 /** A cached scrape, keyed by URL. `content` holds the full `ScrapeUrlResult` so

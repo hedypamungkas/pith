@@ -16,6 +16,10 @@ export const crawlRequestSchema = z.object({
   includePatterns: z.array(z.string()).optional(),
   excludePatterns: z.array(z.string()).optional(),
   ignoreRobotsTxt: z.boolean().default(false),
+  sitemap: z
+    .boolean()
+    .default(false)
+    .describe("Also start from the pages in the site's sitemaps."),
 });
 
 export type CrawlHandlerResult =
@@ -52,7 +56,7 @@ export async function handleCrawlRequest(
   if (!parsed.success) {
     return { error: parsed.error.message, errorKind: "client" };
   }
-  const { url, maxDepth, maxPages, sameDomainOnly, includePatterns, excludePatterns, ignoreRobotsTxt } =
+  const { url, maxDepth, maxPages, sameDomainOnly, includePatterns, excludePatterns, ignoreRobotsTxt, sitemap } =
     parsed.data;
   const release = slots ? slots.tryAcquire() : () => {};
   if (!release) {
@@ -67,6 +71,7 @@ export async function handleCrawlRequest(
       includePatterns,
       excludePatterns,
       ignoreRobotsTxt,
+      sitemap,
     });
   } catch (err) {
     release();

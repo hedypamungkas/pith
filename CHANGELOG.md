@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/health`. The server stays open by default.
 - `@use-pith/adapters-bullmq`: crawl-page jobs that fail for an infrastructure reason are
   tried 3 times with exponential backoff. Configure with `attempts` and `backoffMs`.
+- `@use-pith/core`: crawls can also start from a site's sitemaps with `sitemap: true` (SDK,
+  HTTP and MCP). It uses the sitemaps listed in robots.txt, or `/sitemap.xml`. Off by
+  default.
 
 ### Changed
 

@@ -60,10 +60,15 @@ closed-beta scope, not for review readiness.
 - **Per-host limit**: at most 4 crawl pages of one host are requested at once
   per engine (`maxCrawlPagesPerHost`), whatever the queue's concurrency is.
   Engines in different processes do not coordinate.
+- **`Sitemap:` directives are used when a crawl asks for it** with `sitemap:
+  true` (added later; originally deferred). It is off by default because it
+  changes which pages a bounded crawl reaches. Without a directive,
+  `/sitemap.xml` is tried. Sitemap pages must pass the crawl's bounds and the
+  robots.txt check like any link. Every request goes through the SSRF guard,
+  and a crawl reads at most 10 sitemap files of 5 MiB each.
 
 ## Non-goals (explicitly deferred)
 
-- Respecting `Sitemap:` directives.
 - A console/admin view over `robots_overrides` — the table exists for audit
   today; a UI is a later concern if overrides turn out to need active
   monitoring rather than after-the-fact audit.
