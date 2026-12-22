@@ -6,9 +6,10 @@ import { fetchBudgetFrom } from "../fetchBudget.js";
 import type { FreshnessScrapeResult } from "../freshness/composeFreshness.js";
 import type { HandlerResult } from "./handlerResult.js";
 import { publicError } from "./publicError.js";
+import { invalidRequestMessage, urlField } from "./requestLimits.js";
 
 export const scrapeRequestSchema = z.object({
-  url: z.string().url(),
+  url: urlField,
   budget_cents: z.number().int().min(0).optional(),
   ignoreRobotsTxt: z.boolean().default(false),
   /** Serve a cached copy that is fresh enough for this tier. Omit to always fetch. */
@@ -22,7 +23,7 @@ export async function handleScrapeRequest(
   const requestId = randomUUID();
   const parsed = scrapeRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { requestId, error: parsed.error.message, errorKind: "client", code: "invalid_request" };
+    return { requestId, error: invalidRequestMessage(parsed.error), errorKind: "client", code: "invalid_request" };
   }
   const { url, budget_cents, ignoreRobotsTxt, freshnessTier } = parsed.data;
   try {

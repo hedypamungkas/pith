@@ -58,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `@use-pith/core`: HTTP and MCP requests now have size limits: 100 patterns per crawl list,
+  500 characters per pattern and 1,000 `{a,b}` alternatives per list; 50,000 characters of
+  JSON for an extraction schema; 8,192 characters for a URL; 2,000 for a search query.
+  Requests over a limit get a 400 reply. Error text is cut at 2,000 characters.
+- `@use-pith/core`: compiling an extraction schema, and checking a result against it, stop
+  after 1 second each. Schemas no longer share state, so an `$id` can be used again. Schemas
+  or formats added to the exported `ajv` instance no longer apply to extraction.
 - **Breaking (`@use-pith/core/handlers`):** pith now uses zod 4, so the exported request
   schemas are zod 4 schemas. If you extend them or combine them with your own schemas, move
   those to zod 4 as well (`npm install zod@^4.6.7`, then follow https://zod.dev/v4/changelog);

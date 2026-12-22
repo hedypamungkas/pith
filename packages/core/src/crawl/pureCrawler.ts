@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { extractLinks, resolveInBounds } from "./linkExtractor.js";
+import { compilePathFilter, extractLinks, resolveInBounds } from "./linkExtractor.js";
 import { objectKeyForCrawlPage } from "./crawlPageContentStore.js";
 import {
   RobotsDisallowedError,
@@ -337,11 +337,14 @@ export function pureCrawler(deps: PureCrawlerDeps) {
       /* fall back to the usual location */
     }
     const root = resolveInBounds(rootUrl, rootUrl, { sameDomainOnly: true });
+    const allowsPath = compilePathFilter(rootJob);
     const urls = await collectSitemapUrls(
       listed.length > 0 ? listed : [new URL("/sitemap.xml", rootUrl).href],
       maxPages - 1, // the root page takes one
       (location) => {
-        const url = URL.canParse(location) ? resolveInBounds(location, rootUrl, rootJob) : null;
+        const url = URL.canParse(location)
+          ? resolveInBounds(location, rootUrl, rootJob, allowsPath)
+          : null;
         return url === root ? null : url;
       },
     );

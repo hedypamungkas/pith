@@ -7,14 +7,15 @@ import {
   RobotsDisallowedError,
   ScrapeAllTiersFailedError,
 } from "../scrape/scrapeUrlCore.js";
+import { invalidRequestMessage, patternsField, urlField } from "./requestLimits.js";
 
 export const crawlRequestSchema = z.object({
-  url: z.string().url(),
+  url: urlField,
   maxDepth: z.number().int().min(0).max(10).default(2),
   maxPages: z.number().int().min(1).max(500).default(50),
   sameDomainOnly: z.boolean().default(true),
-  includePatterns: z.array(z.string()).optional(),
-  excludePatterns: z.array(z.string()).optional(),
+  includePatterns: patternsField.optional(),
+  excludePatterns: patternsField.optional(),
   ignoreRobotsTxt: z.boolean().default(false),
   sitemap: z
     .boolean()
@@ -54,7 +55,7 @@ export async function handleCrawlRequest(
 ): Promise<CrawlHandlerResult> {
   const parsed = crawlRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: parsed.error.message, errorKind: "client" };
+    return { error: invalidRequestMessage(parsed.error), errorKind: "client" };
   }
   const { url, maxDepth, maxPages, sameDomainOnly, includePatterns, excludePatterns, ignoreRobotsTxt, sitemap } =
     parsed.data;
@@ -148,7 +149,7 @@ export async function handleGetCrawlResults(
 ): Promise<CrawlResultsHandlerResult> {
   const parsed = crawlResultsRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: parsed.error.message, errorKind: "client" };
+    return { error: invalidRequestMessage(parsed.error), errorKind: "client" };
   }
   const { crawlId, limit, offset } = parsed.data;
   const { crawlStateStore, contentStore } = engine.ports;

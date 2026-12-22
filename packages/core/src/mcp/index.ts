@@ -14,6 +14,8 @@ import {
   crawlResultsRequestSchema,
   handleGetCrawlResults,
 } from "../handlers/index.js";
+import { invalidRequestMessage } from "../handlers/requestLimits.js";
+import { clip } from "../lib/clip.js";
 
 export interface CostOverlay {
   /** Sum of billed cost (cents) for one request, looked up by requestId.
@@ -55,7 +57,7 @@ function ok(payload: unknown): ToolResult {
   };
 }
 function err(message: string): ToolResult {
-  return { content: [{ type: "text", text: message }], isError: true };
+  return { content: [{ type: "text", text: clip(message) }], isError: true };
 }
 
 /** Range arguments for tools that return page Markdown, which can be very long. */
@@ -92,7 +94,7 @@ function sliceMarkdown(
   };
 }
 
-const getCrawlStatusSchema = z.object({ crawlId: z.string() });
+const getCrawlStatusSchema = z.object({ crawlId: z.string().max(200) });
 
 /**
  * Dispatch a single MCP tool call against the engine (no cost overlay). The
@@ -106,7 +108,7 @@ async function dispatchTool(
 ): Promise<ToolResult> {
   if (name === "scrape") {
     const range = scrapeToolSchema.safeParse(rawArgs);
-    if (!range.success) return err(range.error.message);
+    if (!range.success) return err(invalidRequestMessage(range.error));
     const result = await handleScrapeRequest(rawArgs, engine);
     if (result.error) return err(result.error);
     // `text` repeats the markdown without formatting, so it is left out here.
@@ -131,14 +133,14 @@ async function dispatchTool(
   }
   if (name === "get_crawl_status") {
     const parsed = getCrawlStatusSchema.safeParse(rawArgs);
-    if (!parsed.success) return err(parsed.error.message);
+    if (!parsed.success) return err(invalidRequestMessage(parsed.error));
     const status = await handleGetCrawlStatus(parsed.data.crawlId, engine);
     if (!status) return err(`Crawl not found: ${parsed.data.crawlId}`);
     return ok(status);
   }
   if (name === "get_crawl_results") {
     const range = crawlResultsToolSchema.safeParse(rawArgs);
-    if (!range.success) return err(range.error.message);
+    if (!range.success) return err(invalidRequestMessage(range.error));
     const r = await handleGetCrawlResults(rawArgs, engine);
     if ("error" in r) return err(r.error);
     return ok({

@@ -5,10 +5,11 @@ import { compileExtractionSchema } from "../extract/schemaValidation.js";
 import { InvalidExtractionSchemaError } from "../extract/extractionPort.js";
 import type { HandlerResult } from "./handlerResult.js";
 import { publicError } from "./publicError.js";
+import { invalidRequestMessage, jsonSchemaField, urlField } from "./requestLimits.js";
 
 export const extractRequestSchema = z.object({
-  url: z.string().url(),
-  schema: z.record(z.string(), z.unknown()),
+  url: urlField,
+  schema: jsonSchemaField,
   budget_cents: z.number().int().min(0).optional(),
   ignoreRobotsTxt: z.boolean().default(false),
 });
@@ -20,7 +21,7 @@ export async function handleExtractRequest(
   const requestId = randomUUID();
   const parsed = extractRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { requestId, error: parsed.error.message, errorKind: "client", code: "invalid_request" };
+    return { requestId, error: invalidRequestMessage(parsed.error), errorKind: "client", code: "invalid_request" };
   }
   const { url, schema, budget_cents, ignoreRobotsTxt } = parsed.data;
   // Structural JSON-Schema validation -> client error before any fetch.
