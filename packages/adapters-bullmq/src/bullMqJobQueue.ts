@@ -1,4 +1,4 @@
-import { Queue, QueueEvents, type JobsOptions } from "bullmq";
+import { Queue, QueueEvents, type BackoffOptions } from "bullmq";
 import type {
   JobQueue,
   ScrapeJobData,
@@ -46,7 +46,7 @@ export const DEFAULT_CRAWL_BACKOFF_MS = 1_000;
 /** Retry options for a crawl-page job. An invalid `attempts` means one attempt. */
 export function crawlRetryOptions(
   opts: Pick<BullMqJobQueueOptions, "attempts" | "backoffMs">,
-): Pick<JobsOptions, "attempts" | "backoff"> {
+): { attempts: number; backoff: BackoffOptions } {
   const attempts = Math.floor(opts.attempts ?? DEFAULT_CRAWL_ATTEMPTS);
   return {
     attempts: attempts >= 1 ? attempts : 1,
@@ -69,7 +69,8 @@ export interface BullMqJobQueueOptions {
   waitTimeoutMs?: number;
   /** How often a crawl-page job is tried when it fails for an infrastructure
    *  reason (a browser crash, a database reset). Default {@link DEFAULT_CRAWL_ATTEMPTS};
-   *  1 turns retries off. All attempts and pauses must fit in `waitTimeoutMs`.
+   *  1 turns these retries off. The engine's `maxCrawlPageAttempts` (default 3) is
+   *  the upper limit for all fetches of a page, so raise both to go higher. All attempts and pauses must fit in `waitTimeoutMs`.
    *  Pages that fail on their own account, such as robots-blocked ones, are never
    *  retried. Scrape and extract jobs always run once: the caller gets the error and
    *  can decide, and repeating an extract would bill the model again. */
@@ -108,7 +109,7 @@ export interface BullMqJobQueueOptions {
 export class BullMqJobQueue implements JobQueue {
   readonly concurrency?: number;
   private readonly waitTimeoutMs: number;
-  private readonly crawlRetry: Pick<JobsOptions, "attempts" | "backoff">;
+  private readonly crawlRetry: ReturnType<typeof crawlRetryOptions>;
   private readonly sessionCipher?: SessionCipher;
   private readonly scrapeQueue: Queue<ScrapeWireData, ScrapeUrlResult>;
   private readonly crawlQueue: Queue<CrawlPageWireData, CrawlPageJobData[]>;
@@ -199,11 +200,14 @@ export class BullMqJobQueue implements JobQueue {
   }
 
   async addCrawlPage(data: CrawlPageJobData): Promise<CrawlPageJobData[]> {
-    const job = await this.crawlQueue.add(
-      CRAWL_JOB,
-      sealSession(data, this.sessionCipher),
-      this.crawlRetry,
-    );
+    // The crawl driver runs a page again after a temporary failure. Both kinds of
+    // retry share its limit, so that they do not multiply.
+    const { attempts, backoff } = this.crawlRetry;
+    const job = await this.crawlQueue.add(CRAWL_JOB, sealSession(data, this.sessionCipher), {
+      attempts:
+        data.retriesLeft === undefined ? attempts : Math.min(attempts, data.retriesLeft + 1),
+      backoff,
+    });
     const children = await job.waitUntilFinished(this.crawlEvents, this.waitTimeoutMs);
     // Workers return children without the session; they inherit the parent's.
     const { storageState } = data;
