@@ -13,6 +13,25 @@ const bounds = {
 };
 
 describe("InMemoryCrawlStateStore", () => {
+  it("keeps a finished crawl unchanged when a job ends late", async () => {
+    const s = freshStore();
+    const root = await s.createCrawl({ id: "c1", rootUrl: "https://x.test/", apiKeyId: 1, ...bounds });
+    await s.markCrawlRunning("c1");
+    await s.markPageFailed(root, "r1", "timed out");
+    await s.finalizeCrawlIfDone("c1");
+
+    await s.markPageSuccess(root, "r2");
+    expect(await s.insertDiscoveredPages("c1", 5, [{ url: "https://x.test/a", depth: 1 }])).toEqual([]);
+    expect(await s.getCrawlStatus("c1")).toMatchObject({
+      status: "failed",
+      pagesTotal: 1,
+      pagesFailed: 1,
+      pagesSucceeded: 0,
+    });
+    const [page] = await s.listPages("c1");
+    expect(page).toMatchObject({ requestId: "r1", lastError: "timed out" });
+  });
+
   it("createCrawl returns the root page id and a pending root page", async () => {
     const s = freshStore();
     const rootId = await s.createCrawl({

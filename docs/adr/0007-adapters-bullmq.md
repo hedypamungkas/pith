@@ -92,6 +92,10 @@ Key choices:
   instead, as a new job that waits its turn at the host. The driver passes the
   number of attempts left in the job, so the two kinds of retry share one limit
   (`maxCrawlPageAttempts`) and do not multiply.
+- **Late jobs are ignored** (added later). A job can finish after
+  `waitTimeoutMs`, when the crawl has already recorded the page as failed. Its
+  result is dropped, a page keeps its first outcome, and a finished crawl takes
+  no more pages.
 
 ## Consequences
 
