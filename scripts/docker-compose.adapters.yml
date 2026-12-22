@@ -31,8 +31,12 @@ services:
   # S3-compatible object store for the @use-pith/adapters-minio integration
   # tests. No healthcheck command (the minio image has no curl); the tests
   # retry `ensureBucket` in beforeAll until it's reachable.
+  #
+  # `minio/minio` is no longer pullable from Docker Hub and upstream is archived,
+  # so this uses pgsty/silo, a maintained MinIO fork. Test-only; pinned by digest
+  # because it is a third-party image.
   minio:
-    image: minio/minio
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
