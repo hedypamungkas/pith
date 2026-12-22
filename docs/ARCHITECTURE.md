@@ -45,7 +45,7 @@ The engine reads ports only through this interface — a real backend never touc
 Importing `@use-pith/core` and calling `createEngine()` must pull in **zero host infrastructure**. This is enforced two ways:
 
 1. **A smoke test** (`packages/core/tests/smoke/no-infra-on-import.test.ts`) that imports the package and asserts no infra module is reachable.
-2. **An ESLint rule** (`import/no-restricted-paths`) forbidding `packages/core/src/**` from importing `pg`, `ioredis`, `bullmq`, `minio`, `kafkajs`, or any module that constructs an infra client at load time.
+2. **ESLint rules** (`no-restricted-imports`, `import-x/no-restricted-paths`) forbidding `packages/core/src/**` from importing `pg`, `ioredis`, `bullmq`, `minio`, `kafkajs`, or any module that constructs an infra client at load time.
 
 The headless tier (Playwright) and the HTTP/MCP faces are **lazily** imported (`await import(...)`) so a static-only or SDK-only consumer pays nothing for them.
 

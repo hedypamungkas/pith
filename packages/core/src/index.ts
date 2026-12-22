@@ -3,7 +3,7 @@
  *
  * Importing this module and calling `createEngine()` must pull in ZERO host
  * infrastructure — enforced by the `smoke` project and the
- * `import/no-restricted-paths` lint rule. Playwright (the headless tier) is
+ * `import-x/no-restricted-paths` lint rule. Playwright (the headless tier) is
  * imported lazily by `launchBrowser`, so a static-only consumer pays nothing
  * for it. The optional MCP/HTTP faces and the extraction/search backends are
  * dynamic-imported so an SDK-only consumer installs nothing extra.
