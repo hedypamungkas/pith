@@ -83,6 +83,24 @@ describe("OpenAiCompatibleExtractionAdapter", () => {
     });
   });
 
+  it.each(["high", 95, -1, null])("treats an out-of-contract score (%s) as 0", async (score) => {
+    fakeFetch.mockResolvedValueOnce(
+      chatCompletionResponse({
+        data: { title: "Sample Article", author: "Jamie Rivera" },
+        confidence: { title: score, author: 1 },
+        citations: {
+          title: { quote: "Sample Article", supportScore: score },
+          author: { quote: "By Jamie Rivera", supportScore: 1 },
+        },
+      }),
+    );
+    const adapter = new OpenAiCompatibleExtractionAdapter("https://x.test/v1", "k", "m");
+    const result = await adapter.extract("md", "text", schema);
+    expect(result.confidence).toEqual({ title: 0, author: 1 });
+    expect(result.citations.title?.supportScore).toBe(0);
+    expect(result.citations.author?.supportScore).toBe(1);
+  });
+
   it("fails safe when the model omits a confidence score for a returned field", async () => {
     fakeFetch.mockResolvedValueOnce(
       chatCompletionResponse({
