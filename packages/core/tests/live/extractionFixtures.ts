@@ -1,6 +1,6 @@
 /**
  * 20 labeled fixtures for the extraction accuracy + citation-verification
- * benchmark (tests/accuracy/extraction.accuracy.test.ts). Ported from the
+ * benchmark (tests/live/extraction.live.test.ts). Ported from the
  * source project's tests/fixtures/extractionFixtures.ts.
  *
  * Clean-room for OSS: every fixture is synthetic — no real domains (only the
@@ -336,7 +336,7 @@ const RAW_EXTRACTION_FIXTURES: RawExtractionFixture[] = [
   {
     name: "review-card",
     markdown:
-      "## Review by Alex\n\nRating: 4 out of 5 stars\n\n\"Great build quality, but the battery life is shorter than advertised.\"",
+      '## Review by Alex\n\nRating: 4 out of 5 stars\n\n"Great build quality, but the battery life is shorter than advertised."',
     schema: {
       type: "object",
       properties: {
@@ -349,7 +349,9 @@ const RAW_EXTRACTION_FIXTURES: RawExtractionFixture[] = [
   },
 ];
 
-export const EXTRACTION_FIXTURES: ExtractionFixture[] = RAW_EXTRACTION_FIXTURES.map((f) => ({
-  ...f,
-  text: toPlainText(f.markdown),
-}));
+export const EXTRACTION_FIXTURES: ExtractionFixture[] = RAW_EXTRACTION_FIXTURES.map(
+  (f) => ({
+    ...f,
+    text: toPlainText(f.markdown),
+  }),
+);

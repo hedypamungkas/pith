@@ -13,6 +13,8 @@ It's the core of a production web-for-LLMs platform, carved out as a library you
 
 ## Install
 
+Requires Node.js 22.22.2+, 24.15+ or 26+.
+
 ```bash
 npm install @use-pith/core
 # optional peers, installed only if you use that face:
@@ -57,8 +59,8 @@ const { data, confidence, citations, flaggedFields } = await backend.extract(
 | Face | Import | What it is |
 |---|---|---|
 | **SDK** | `@use-pith/core` | `createEngine()` — call `scrape` / `crawl` / `extract` / `search` in-process. |
-| **HTTP** | `@use-pith/core/http` | `createServer({ engine })` — a Fastify app exposing `/health` + `/v1/scrape`, `/v1/crawl`, `/v1/crawl/:id`, `/v1/search`, `/v1/extract`. See [`docs/openapi.yaml`](./docs/openapi.yaml). |
-| **MCP** | `@use-pith/core/mcp` | `buildMcpServer({ engine })` — 5 tools: `scrape`, `search`, `crawl`, `get_crawl_status`, `extract`. Speaks the MCP protocol to any client. |
+| **HTTP** | `@use-pith/core/http` | `createServer({ engine })` — a Fastify app exposing `/health` + `/v1/scrape`, `/v1/crawl`, `/v1/crawl/:id`, `/v1/crawl/:id/results`, `/v1/search`, `/v1/extract`. See [`docs/openapi.yaml`](./docs/openapi.yaml). |
+| **MCP** | `@use-pith/core/mcp` | `buildMcpServer({ engine })` — 6 tools: `scrape`, `search`, `crawl`, `get_crawl_status`, `get_crawl_results`, `extract`. Speaks the MCP protocol to any client. |
 
 ```ts
 // HTTP
@@ -86,7 +88,7 @@ const server = await buildMcpServer({ engine: createEngine() });
 }
 ```
 
-The 5 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `extract`) then appear in the client. Full setup in [`examples/mcp/`](./examples/mcp).
+The 6 tools (`scrape`, `search`, `crawl`, `get_crawl_status`, `get_crawl_results`, `extract`) then appear in the client. Full setup in [`examples/mcp/`](./examples/mcp).
 
 ## Configuration
 
@@ -95,7 +97,7 @@ Everything is optional. Pith ships no default billable endpoint.
 | Env var | Face / feature | Notes |
 |---|---|---|
 | `EXTRACTION_API_KEY` | extract | Required to enable structured extraction. |
-| `EXTRACTION_BASE_URL` | extract | OpenAI-compatible endpoint. The accuracy benchmark defaults to `https://api.openai.com/v1`. |
+| `EXTRACTION_BASE_URL` | extract | OpenAI-compatible endpoint. The live benchmark defaults to `https://api.openai.com/v1`. |
 | `EXTRACTION_MODEL` | extract | e.g. `gpt-4o-mini`. |
 | `BRAVE_API_KEY` | search | Required to enable the Brave search backend. |
 | `freshnessTier` (per-request) | scrape | Opt into stale-while-revalidate caching (`"news"` / `"standard"`); see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md). |
@@ -109,7 +111,7 @@ See [`.env.example`](./.env.example) for the full list (zero required).
 - **Tier escalation** — static fetch first, headless only when the result is thin or the static fetch fails; a budget ceiling can decline an escalation that has a cheaper fallback.
 - **Deterministic request inspection / replay** — every request is snapshot-able and replayable.
 - **Opt-in freshness** — stale-while-revalidate scrape cache with a monotonically-tightening tier model.
-- **Test-first quality gate** — a 5-project Vitest matrix (unit / smoke / integration-real / integration-nock / accuracy) stays green key-free on every PR; the 20-fixture extraction accuracy benchmark runs nightly (key-gated), hard-asserting ≥90% field accuracy and ≥90% citation verification against real model output.
+- **Test-first quality gate** — a 5-project Vitest matrix (unit / smoke / integration-real / integration-nock / accuracy) stays green key-free on every PR; the `accuracy` project replays stored model responses, good and bad, through the real extraction pipeline. It tests the pipeline, not a live model; the 20-fixture live benchmark (`npm run benchmark:live`) is manual and opt-in.
 
 ## Architecture
 

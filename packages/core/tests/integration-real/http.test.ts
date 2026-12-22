@@ -76,5 +76,20 @@ describe("@use-pith/core/http", () => {
     }
     expect(status.status).toBe("complete");
     expect(status.pagesSucceeded).toBe(1);
+
+    const results = await fetch(`${baseUrl}/v1/crawl/${crawlId}/results?limit=5`);
+    expect(results.status).toBe(200);
+    expect(results.headers.get("cache-control")).toBe("no-store");
+    const body = await results.json();
+    expect(body).toMatchObject({ crawlId, status: "complete", total: 1, nextOffset: null });
+    expect(body.pages[0].markdown).toContain("real content that should survive extraction");
   }, 15_000);
+
+  it("GET /v1/crawl/:id/results returns 400 for bad input and 404 for an unknown crawl", async () => {
+    const unknown = "11111111-1111-4111-8111-111111111111";
+    const code = async (path: string) => (await fetch(`${baseUrl}/v1/crawl/${path}`)).status;
+    expect(await code("not-a-uuid/results")).toBe(400);
+    expect(await code(`${unknown}/results?limit=51`)).toBe(400);
+    expect(await code(`${unknown}/results?crawlId=x`)).toBe(404); // the query cannot replace the id
+  });
 });

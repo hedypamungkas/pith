@@ -69,8 +69,8 @@ function normalizeWorkerConcurrency(n: number | undefined): number {
  * Crash/resume safety: BullMQ delivers at-least-once, and the crawl-page
  * processor's `getPageStatus` gate makes a redelivered, **already-finalized**
  * page a no-op (returns `[]`) — no re-scrape, no re-bill. (A crash *before* the
- * page is finalized will re-process it; and a crash in the narrow window between
- * `markPageSuccess` and the result return can orphan discovered children — see
+ * page is finalized will re-process it. If the result is lost after that, the
+ * crawl driver picks the discovered children up from the state store — see
  * ADR 0007.)
  */
 export function runWorkers(

@@ -11,12 +11,14 @@ import {
   crawlRequestSchema,
   handleCrawlRequest,
   handleGetCrawlStatus,
+  crawlResultsRequestSchema,
+  handleGetCrawlResults,
 } from "../handlers/index.js";
 
 export interface CostOverlay {
   /** Sum of billed cost (cents) for one request, looked up by requestId.
-   * Omit (or the requestId is absent) => `cost_cents` is 0 — e.g. crawl and
-   * get_crawl_status do no billable work in the call itself. */
+   * Omit (or the requestId is absent) => `cost_cents` is 0 — e.g. crawl,
+   * get_crawl_status and get_crawl_results do no billable work in the call itself. */
   getCostCentsForRequest?: (requestId: string) => Promise<number> | number;
   /** The caller's current-month spend (cents). Omit when spend tracking is out
    * of scope; `budget_remaining_cents` then reflects only the cap (or null). */
@@ -90,6 +92,10 @@ async function dispatchTool(
     const status = await handleGetCrawlStatus(parsed.data.crawlId, engine);
     if (!status) return err(`Crawl not found: ${parsed.data.crawlId}`);
     return ok(status);
+  }
+  if (name === "get_crawl_results") {
+    const r = await handleGetCrawlResults(rawArgs, engine);
+    return "error" in r ? err(r.error) : ok(r);
   }
   return err(`Unknown tool: ${name}`);
 }
@@ -178,6 +184,7 @@ export async function buildMcpServer(options: McpServerOptions): Promise<Server>
     { name: "search", description: "Web search via the configured backend.", inputSchema: toSchema(searchRequestSchema) },
     { name: "crawl", description: "Kick off a multi-page crawl.", inputSchema: toSchema(crawlRequestSchema) },
     { name: "get_crawl_status", description: "Poll a crawl's status.", inputSchema: toSchema(getCrawlStatusSchema) },
+    { name: "get_crawl_results", description: "Read a crawl's pages as markdown, a few at a time. Pass nextOffset as offset for more.", inputSchema: toSchema(crawlResultsRequestSchema) },
     { name: "extract", description: "Structured extraction per a JSON schema.", inputSchema: toSchema(extractRequestSchema) },
   ];
 

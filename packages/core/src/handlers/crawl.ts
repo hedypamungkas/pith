@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { Engine } from "../engine.js";
-import type { CrawlStatus } from "../crawl/types.js";
+import type { CrawlPageDetail, CrawlStatus, PageStatus } from "../crawl/types.js";
+import { objectKeyForCrawlPage } from "../crawl/crawlPageContentStore.js";
+import {
+  RobotsDisallowedError,
+  ScrapeAllTiersFailedError,
+} from "../scrape/scrapeUrlCore.js";
 
 export const crawlRequestSchema = z.object({
   url: z.string().url(),
@@ -38,7 +43,8 @@ export async function handleCrawlRequest(
   });
   // Drive the crawl to completion in the background; the caller polls by crawlId.
   void handle.wait().catch(() => {
-    /* background crawl failure surfaces via the crawl status, not the kickoff */
+    /* Page failures are recorded in the crawl status and never reject. This only
+       fires when the state store is unavailable, and then nothing can be recorded. */
   });
   return { crawlId: handle.crawlId };
 }
@@ -48,4 +54,101 @@ export async function handleGetCrawlStatus(
   engine: Engine,
 ): Promise<CrawlStatus | null> {
   return engine.ports.crawlStateStore.getCrawlStatus(crawlId);
+}
+
+/** Coerced because HTTP query values arrive as strings. */
+export const crawlResultsRequestSchema = z.object({
+  crawlId: z.string().uuid(),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export interface CrawlResultPage {
+  url: string;
+  depth: number;
+  status: PageStatus;
+  /** The page's Markdown. Null unless `status` is `success` and it is still stored. */
+  markdown: string | null;
+  /** Why the page failed. Null unless `status` is `failed`. */
+  error: string | null;
+}
+
+export interface CrawlResults {
+  crawlId: string;
+  status: CrawlStatus["status"];
+  /** Pages discovered so far. This can still grow while the crawl is running. */
+  total: number;
+  /** Pass as `offset` to get the next page of results; null at the end. */
+  nextOffset: number | null;
+  pages: CrawlResultPage[];
+}
+
+export type CrawlResultsHandlerResult =
+  | CrawlResults
+  | { error: string; errorKind: "client" | "notFound" | "upstream" };
+
+/** Only messages about the page itself reach the caller. Anything else (a
+ *  database or browser error) can name internal hosts, so it stays in the store. */
+function publicPageError(page: CrawlPageDetail): string | null {
+  if (page.status !== "failed") return null;
+  const known = [
+    new RobotsDisallowedError(page.url).message,
+    new ScrapeAllTiersFailedError(page.url, []).message,
+  ];
+  return page.lastError !== null && known.includes(page.lastError)
+    ? page.lastError
+    : "The page could not be processed";
+}
+
+/** One page of a crawl's results. Every lookup is keyed by the crawl id, which is
+ *  a random UUID and acts as the access token: no input can name another crawl's
+ *  page or a storage key. */
+export async function handleGetCrawlResults(
+  input: unknown,
+  engine: Engine,
+): Promise<CrawlResultsHandlerResult> {
+  const parsed = crawlResultsRequestSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.message, errorKind: "client" };
+  }
+  const { crawlId, limit, offset } = parsed.data;
+  const { crawlStateStore, contentStore } = engine.ports;
+  try {
+    const crawl = await crawlStateStore.getCrawlStatus(crawlId);
+    if (!crawl) return { error: "Crawl not found", errorKind: "notFound" };
+
+    // Ids only ever grow within a crawl, so this order stays stable while new
+    // pages are discovered and offsets keep pointing at the same page.
+    const all = [...(await crawlStateStore.listPages(crawlId))].sort((a, b) => a.id - b.id);
+    const end = offset + limit;
+    const pages = await Promise.all(
+      all.slice(offset, end).map(async (page): Promise<CrawlResultPage> => {
+        const body =
+          page.status === "success"
+            ? await contentStore.get(objectKeyForCrawlPage(crawlId, page.id))
+            : undefined;
+        return {
+          url: page.url,
+          depth: page.depth,
+          status: page.status,
+          markdown:
+            body === undefined
+              ? null
+              : typeof body === "string"
+                ? body
+                : new TextDecoder().decode(body),
+          error: publicPageError(page),
+        };
+      }),
+    );
+    return {
+      crawlId,
+      status: crawl.status,
+      total: all.length,
+      nextOffset: end < all.length ? end : null,
+      pages,
+    };
+  } catch {
+    return { error: "Crawl results could not be read", errorKind: "upstream" };
+  }
 }

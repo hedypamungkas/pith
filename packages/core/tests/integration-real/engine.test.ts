@@ -10,7 +10,12 @@ vi.mock("../../src/fetch/ssrfGuard.js", async (importOriginal) => {
   return { ...actual, assertPublicHost: vi.fn().mockResolvedValue(undefined) };
 });
 
-import { createEngine, NotConfiguredError } from "../../src/index.js";
+import {
+  createEngine,
+  NotConfiguredError,
+  RobotsDisallowedError,
+} from "../../src/index.js";
+import { startMixedOutcomeTestSite } from "../helpers/crawlTestSite.js";
 
 describe("createEngine SDK", () => {
   let server: TestServerHandle;
@@ -28,6 +33,22 @@ describe("createEngine SDK", () => {
     expect(result.tierUsed).toBe("static");
     expect(result.markdown).toContain("real content that should survive extraction");
     expect(result.title).toBe("Sample Article");
+  });
+
+  it("obeys robots.txt by default, with a per-call and an engine-wide opt-out", async () => {
+    const site = await startMixedOutcomeTestSite();
+    const url = `${site.url}/private/x`;
+    try {
+      const engine = createEngine();
+      await expect(engine.scrape(url)).rejects.toBeInstanceOf(RobotsDisallowedError);
+      expect((await engine.scrape(`${site.url}/ok`)).title).toBe("Ok");
+
+      expect((await engine.scrape(url, { skipRobotsCheck: true })).title).toBe("Private");
+      const allowAll = createEngine({ robotsResolver: { isAllowed: () => true } });
+      expect((await allowAll.scrape(url)).title).toBe("Private");
+    } finally {
+      await site.close();
+    }
   });
 
   it("extract throws NotConfiguredError without a backend", async () => {

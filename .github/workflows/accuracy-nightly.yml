@@ -1,8 +1,9 @@
 name: accuracy-nightly
 
-# The EXTRACTION_API_KEY / BRAVE_API_KEY-gated accuracy + live-search benchmark.
-# Runs on a schedule (and manually), NEVER on a push or PR — it exercises paid
-# third-party APIs and must never block a code change.
+# Replays stored model responses through the real extraction pipeline: no API
+# key, no secrets, no cost. It tests Pith's pipeline, NOT the quality of a live
+# model (that is the manual `npm run benchmark:live`). The same suite runs on
+# every PR; the nightly catches drift in the runner and Node 22 releases.
 on:
   schedule:
     - cron: "17 7 * * *"
@@ -12,19 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  accuracy:
+  pipeline-replay:
+    name: Pipeline accuracy (replay, no live model)
     runs-on: ubuntu-latest
-    env:
-      EXTRACTION_API_KEY: ${{ secrets.EXTRACTION_API_KEY }}
-      EXTRACTION_BASE_URL: ${{ secrets.EXTRACTION_BASE_URL }}
-      EXTRACTION_MODEL: ${{ secrets.EXTRACTION_MODEL }}
-      BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
       - run: npm run test:accuracy

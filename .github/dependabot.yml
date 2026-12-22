@@ -9,9 +9,9 @@ version: 2
 # currently deferred for exactly this reason (each is ecosystem-blocked or
 # invasive; see the closed dependabot PRs for per-dep rationale).
 #
-# REQUIRES the repo setting: Settings → General → Pull Requests → "Allow
-# auto-merge" enabled. Without it, dependabot still opens the PRs but won't
-# auto-merge them.
+# Dependabot itself cannot auto-merge: .github/workflows/dependabot-auto-merge.yml
+# does it, and needs both the "Allow auto-merge" repo setting and the rule on
+# `main` that requires CI.
 updates:
   # --- npm: minor + patch (grouped, auto-merged) ---
   - package-ecosystem: "npm"
@@ -31,9 +31,6 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    auto-merge:
-      enabled: true
-      automerge-strategy: "merge"
   # --- npm: major (manual review, one PR per breaking bump) ---
   - package-ecosystem: "npm"
     directory: "/"

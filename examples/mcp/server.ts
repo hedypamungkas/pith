@@ -3,8 +3,8 @@
  *
  * `buildMcpServer` returns a standard MCP server; this wires it to a stdio
  * transport so any MCP-capable client (Claude Desktop, Cursor, …) can spawn it
- * as a subprocess and drive the 5 tools (scrape / search / crawl /
- * get_crawl_status / extract).
+ * as a subprocess and drive the 6 tools (scrape / search / crawl /
+ * get_crawl_status / get_crawl_results / extract).
  *
  * Run (after `npm install` + `npm run build` in the repo):
  *   npx tsx examples/mcp/server.ts
