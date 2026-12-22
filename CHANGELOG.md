@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking for TypeScript users of `@use-pith/core/handlers`:** pith now uses zod 4, so the
+  exported request schemas are zod 4 types. Code that combines them with its own schemas
+  needs zod 4 too. Validation error messages follow zod 4's wording and issue codes.
+- `@use-pith/core/mcp` no longer needs `zod-to-json-schema`; you can uninstall it.
 - The `release` workflow now publishes `@use-pith/adapters-bullmq` alongside core,
   adapters-pg, and adapters-minio.
 - `@use-pith/core`: `CrawlHandle.wait()` no longer rejects because of a page. A page
