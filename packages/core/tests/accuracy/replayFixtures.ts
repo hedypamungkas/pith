@@ -164,20 +164,6 @@ export const REPLAY_PAGES: ReplayPage[] = [
   },
 ];
 
-/**
- * Real pipeline gaps, asserted exactly so a fix or a new gap both turn the run
- * red. Readability drops an <h1> that it uses as the page title (it repeats
- * <title>, or <title> is very short), so the headline never reaches the model
- * and a citation of it cannot verify.
- */
-export const KNOWN_HEADLINE_GAPS = [
-  "product-listing.productName",
-  "article-metadata.headline",
-  "event-details.eventName",
-  "job-posting.title",
-  "article-header.headline",
-];
-
 export interface ToolArguments {
   data: unknown;
   confidence?: Record<string, unknown>;

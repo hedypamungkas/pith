@@ -44,4 +44,57 @@ describe("htmlToMarkdown", () => {
     expect(markdown).toContain("| a |");
     expect(markdown.length).toBeLessThan(5_000);
   });
+
+  describe("headline", () => {
+    const H = "Harbour Bridge Reopens After Repairs";
+    const PROSE = `<p>${"Ordinary prose, with commas, that reads like a genuine article body. ".repeat(8)}</p>`;
+    const convert = (title: string, body: string) =>
+      htmlToMarkdown(
+        `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`,
+        "https://example.test/headline",
+      );
+    const headingsOf = (markdown: string) =>
+      markdown.split("\n").filter((line) => line.startsWith("#"));
+    const article = (inner: string) => `<main><article>${inner}${PROSE}</article></main>`;
+
+    it.each([
+      ["equal to the page title", H, article(`<h1>${H}</h1>`)],
+      ["with a very short page title", "News", article(`<h1>${H}</h1>`)],
+      [
+        "with a site suffix in the title",
+        `${H} | Example Site`,
+        article(`<h1>${H}</h1>`),
+      ],
+      [
+        "outside the article element",
+        H,
+        `<main><h1>${H}</h1><article>${PROSE}</article></main>`,
+      ],
+    ])("is kept once in markdown and text: %s", (_name, title, body) => {
+      const { markdown, text } = convert(title, body);
+      expect(headingsOf(markdown)).toEqual([`# ${H}`]);
+      expect(text.split(H)).toHaveLength(2);
+      expect(text.startsWith(`${H}\n\n`)).toBe(true);
+    });
+
+    it("is not added again when the article body already has it", () => {
+      const { markdown } = convert(H, article(`<h1>${H}</h1><h2>${H}</h2>`));
+      expect(headingsOf(markdown)).toEqual([`## ${H}`]);
+    });
+
+    it("is not invented for a page without one", () => {
+      const { title, markdown, text } = convert(H, article(""));
+      expect(title).toBe(H);
+      expect(markdown).not.toContain(H);
+      expect(text).not.toContain(H);
+    });
+
+    it("does not mistake the site name for it", () => {
+      const { markdown } = convert(
+        "Post title here | Example Site",
+        `<div id="masthead"><h1>Example Site</h1></div>${article("<h2>Post title here</h2>")}`,
+      );
+      expect(headingsOf(markdown)).toEqual(["## Post title here"]);
+    });
+  });
 });
