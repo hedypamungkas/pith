@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+This release publishes `@use-pith/core` only. The adapter packages (`adapters-pg`,
+`adapters-minio`, `adapters-bullmq`) are not on npm yet; entries about them describe the
+source in this repository.
+
+### Security
+
+- **SSRF:** the check that keeps Pith away from internal addresses could be bypassed, through
+  browser redirects, WebSocket, WebRTC and DNS rebinding. Affects 0.1.0 to 0.1.2. See
+  GHSA-25xg-jp6j-5c3g.
+- **Resource limits:** requests, schemas and page sizes had no limits, so they could exhaust
+  memory or block the process. Affects 0.1.0 to 0.1.2. See GHSA-xwqg-772r-9rj4.
+
 ### Added
 
 - **`@use-pith/adapters-bullmq`** — a BullMQ/Redis-backed `JobQueue` adapter
@@ -227,7 +241,8 @@ by default.
   requirement, ESLint + Prettier + tsup build, and the CI/gitleaks/release
   workflows under `.github/`.
 
-[Unreleased]: https://github.com/hedypamungkas/pith/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/hedypamungkas/pith/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hedypamungkas/pith/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/hedypamungkas/pith/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hedypamungkas/pith/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hedypamungkas/pith/releases/tag/v0.1.0
