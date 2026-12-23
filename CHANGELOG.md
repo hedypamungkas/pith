@@ -102,7 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: crawls are gentler on sites. They honour `Crawl-delay` from robots.txt
   (up to 10 seconds) and request at most 4 pages of one host at a time per engine. Change
   the limit with `createEngine({ maxCrawlPagesPerHost })`. `ignoreRobotsTxt` also turns the
-  delay off.
+  delay off. The delay counts from the end of one page to the start of the next, so such a
+  site gets one page at a time and its crawls are slower. Redirects, or a browser fetch
+  after a static one, are part of the same page and are not spaced.
 - `@use-pith/core`: HTTP and MCP errors from scrape, extract and search no longer repeat raw
   internal or backend messages. Use `code` over HTTP, and `onError` to log the details.
 - `@use-pith/core/http`: a URL that robots.txt disallows now gives 403 instead of 502.
