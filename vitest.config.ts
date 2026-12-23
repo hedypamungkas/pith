@@ -1,12 +1,18 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
-// Four key-free projects (smoke is the fifth — the "no infra on import" gate).
+// Five key-free projects (smoke is the sixth — the "no infra on import" gate).
 // All run on `npm test`; each is independently runnable via `--project <name>`.
 // Zero env vars, zero containers, zero API keys by design (no dotenv setup).
 const common = {
   environment: "node" as const,
   testTimeout: 20_000,
 };
+
+// Unit tests that use PGlite. A PGlite test missing here fails, because it gets no snapshot.
+const pgliteTests = [
+  "packages/adapters-pg/tests/unit/**/*.test.ts",
+  "packages/adapters-minio/tests/unit/freshnessCache.contract.test.ts",
+];
 
 export default defineConfig({
   test: {
@@ -16,7 +22,20 @@ export default defineConfig({
           ...common,
           name: "unit",
           include: ["packages/**/tests/unit/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, ...pgliteTests],
+        },
+      },
+      {
+        // Each file starts its own database, which needs a few hundred MB at once. Several
+        // starts at the same time can take over 10 seconds on a machine short on memory,
+        // so these files run after the other projects, one at a time.
+        test: {
+          ...common,
+          name: "unit-pglite",
+          include: pgliteTests,
           globalSetup: ["packages/adapters-pg/tests/helpers/pgliteSnapshot.ts"],
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
         },
       },
       {
