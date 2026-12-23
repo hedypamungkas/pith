@@ -16,6 +16,7 @@ export default defineConfig({
           ...common,
           name: "unit",
           include: ["packages/**/tests/unit/**/*.test.ts"],
+          globalSetup: ["packages/adapters-pg/tests/helpers/pgliteSnapshot.ts"],
         },
       },
       {
