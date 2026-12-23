@@ -1,4 +1,6 @@
+import { openAsBlob } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { afterAll, inject } from "vitest";
 import type { Queryable } from "../../src/queryable.js";
 
 /**
@@ -36,11 +38,24 @@ export interface PgliteHandle {
   close: () => Promise<void>;
 }
 
-/** Start an in-process PGlite and apply the freshness_meta migration. */
+/** One instance per test file: Vitest loads this module separately for each file. */
+let shared: Promise<PGlite> | undefined;
+afterAll(async () => {
+  await (await shared)?.close();
+});
+
+/**
+ * Give a test an empty database with the freshness_meta migration applied. Starting PGlite
+ * is slow when many test files do it at once, so the tests of a file share one instance,
+ * and its schema and session state are wiped here before each test.
+ */
 export async function makePglite(): Promise<PgliteHandle> {
-  const db = new PGlite();
+  shared ??= openAsBlob(inject("pgliteSnapshot")).then((loadDataDir) => PGlite.create({ loadDataDir }));
+  const db = await shared;
+  await db.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+  await db.exec("DISCARD ALL");
   const client: Queryable = new PgliteQueryable(db);
   const { runMigrations } = await import("../../src/migrate.js");
   await runMigrations(client);
-  return { client, close: () => db.close() };
+  return { client, close: async () => {} }; // closed after the last test of the file
 }
