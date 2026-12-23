@@ -25,10 +25,10 @@ async function serve(listener: RequestListener): Promise<string> {
 
 describe("Crawl-delay", () => {
   /** A 3-page site that records when each page was requested. */
-  async function site(robots: string) {
+  async function site(robots: { body: string }) {
     const hits: number[] = [];
     const url = await serve((req, res) => {
-      if (req.url === "/robots.txt") return void res.end(robots);
+      if (req.url === "/robots.txt") return void res.end(robots.body);
       hits.push(Date.now());
       res.writeHead(200, { "content-type": "text/html" });
       const links = req.url === "/" ? '<a href="/a">a</a><a href="/b">b</a>' : "";
@@ -39,17 +39,20 @@ describe("Crawl-delay", () => {
   const gaps = (hits: number[]) => hits.slice(1).map((t, i) => t - hits[i]!);
 
   it("spaces out page requests, and ignoreRobotsTxt turns that off", async () => {
-    const { url, hits } = await site("User-agent: *\nCrawl-delay: 0.3\n");
+    const robots = { body: "User-agent: *\nCrawl-delay: 0.3\n" };
+    const { url, hits } = await site(robots);
     const engine = createEngine();
     const status = await (await engine.crawl(`${url}/`, { maxDepth: 1 })).wait();
     expect(status).toMatchObject({ status: "complete", pagesSucceeded: 3 });
     for (const gap of gaps(hits)) expect(gap).toBeGreaterThanOrEqual(250);
 
+    // With this delay, 3 pages would take at least 10 seconds.
+    robots.body = "User-agent: *\nCrawl-delay: 5\n";
     hits.length = 0;
     const start = Date.now();
     await (await createEngine().crawl(`${url}/`, { maxDepth: 1, ignoreRobotsTxt: true })).wait();
     expect(hits).toHaveLength(3);
-    expect(Date.now() - start).toBeLessThan(600);
+    expect(Date.now() - start).toBeLessThan(5000);
   });
 
   it("prefers the group for Pith, caps long delays and survives odd input", async () => {
