@@ -12,8 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`@use-pith/adapters-bullmq`** — a BullMQ/Redis-backed `JobQueue` adapter
   (`BullMqJobQueue` producer + `runWorkers` worker host), completing the
   CorePorts adapter set (pg / minio / bullmq). It reuses the same processor
-  factories as the in-process engine and publishes via the `release` workflow's
-  Trusted Publishing (its npm trusted publisher must be registered).
+  factories as the in-process engine. It is not on npm yet.
 - `@use-pith/core`: the `JobQueue` port is now the real scrape / crawl-page /
   extract work seam — `ports.queue` routes all three job types with typed
   `addScrape` / `addCrawlPage` / `addExtract` and a batched, concurrency-aware
@@ -65,8 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: crawl patterns now use minimatch 11. A path ending in `/`, such as
   `/blog/`, no longer matches a pattern ending in an optional group, such as `/blog/?(x)` or
   `/blog/*(x)`.
-- The `release` workflow now publishes `@use-pith/adapters-bullmq` alongside core,
-  adapters-pg, and adapters-minio.
+- The `release` workflow publishes `@use-pith/core` only, because the adapter packages are not
+  on npm yet.
+- `@use-pith/core`: the package now includes its LICENSE file.
 - `@use-pith/core`: `CrawlHandle.wait()` no longer rejects because of a page. A page
   whose job fails is recorded as `failed` (with the reason in `lastError`) and the
   crawl continues, ending as `partial` or `failed`. It still rejects if the state
