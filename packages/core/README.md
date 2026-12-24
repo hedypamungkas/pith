@@ -14,6 +14,7 @@ import { createEngine } from "@use-pith/core";
 const pith = createEngine();              // zero-config: in-memory stores, no API keys
 const page = await pith.scrape("https://example.com");
 console.log(page.markdown);               // clean, LLM-ready markdown
+await pith.close();                       // closes the headless browser, if one was used
 ```
 
 `@use-pith/core` is the embeddable engine. It runs with **zero infrastructure and zero API keys by default** (in-memory ports, in-process queue). Opt into persistence, LLM extraction, search, and HTTP/MCP faces as you need them.

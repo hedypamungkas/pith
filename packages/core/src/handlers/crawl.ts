@@ -7,14 +7,15 @@ import {
   RobotsDisallowedError,
   ScrapeAllTiersFailedError,
 } from "../scrape/scrapeUrlCore.js";
+import { invalidRequestMessage, patternsField, urlField } from "./requestLimits.js";
 
 export const crawlRequestSchema = z.object({
-  url: z.string().url(),
+  url: urlField,
   maxDepth: z.number().int().min(0).max(10).default(2),
   maxPages: z.number().int().min(1).max(500).default(50),
   sameDomainOnly: z.boolean().default(true),
-  includePatterns: z.array(z.string()).optional(),
-  excludePatterns: z.array(z.string()).optional(),
+  includePatterns: patternsField.optional(),
+  excludePatterns: patternsField.optional(),
   ignoreRobotsTxt: z.boolean().default(false),
   sitemap: z
     .boolean()
@@ -26,22 +27,35 @@ export type CrawlHandlerResult =
   | { crawlId: string }
   | { error: string; errorKind: "client" | "busy" };
 
+export const DEFAULT_MAX_CONCURRENT_CRAWLS = 10;
+
 /** Counts the crawls a host has running, so it can refuse new ones at a limit. */
 export class CrawlSlots {
-  private active = 0;
-
-  constructor(private readonly max: number) {
+  constructor(
+    private readonly max: number,
+    private readonly count = { active: 0 },
+  ) {
     if (!(max >= 1)) throw new Error("The concurrent crawl limit must be at least 1");
   }
 
   /** Returns a function that frees the slot, or null when all are taken. */
   tryAcquire(): (() => void) | null {
-    if (this.active + 1 > this.max) return null;
-    this.active += 1;
+    if (this.count.active + 1 > this.max) return null;
+    this.count.active += 1;
     return () => {
-      this.active -= 1;
+      this.count.active -= 1;
     };
   }
+}
+
+const countByEngine = new WeakMap<Engine, { active: number }>();
+
+/** Slots that share one count per engine, so an HTTP and an MCP server on the same
+ *  engine cannot run more crawls together than either allows. */
+export function crawlSlotsFor(engine: Engine, max = DEFAULT_MAX_CONCURRENT_CRAWLS): CrawlSlots {
+  const count = countByEngine.get(engine) ?? { active: 0 };
+  countByEngine.set(engine, count);
+  return new CrawlSlots(max, count);
 }
 
 /** Kicks off a crawl and returns its id immediately; the crawl runs to
@@ -54,7 +68,7 @@ export async function handleCrawlRequest(
 ): Promise<CrawlHandlerResult> {
   const parsed = crawlRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: parsed.error.message, errorKind: "client" };
+    return { error: invalidRequestMessage(parsed.error), errorKind: "client" };
   }
   const { url, maxDepth, maxPages, sameDomainOnly, includePatterns, excludePatterns, ignoreRobotsTxt, sitemap } =
     parsed.data;
@@ -148,7 +162,7 @@ export async function handleGetCrawlResults(
 ): Promise<CrawlResultsHandlerResult> {
   const parsed = crawlResultsRequestSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: parsed.error.message, errorKind: "client" };
+    return { error: invalidRequestMessage(parsed.error), errorKind: "client" };
   }
   const { crawlId, limit, offset } = parsed.data;
   const { crawlStateStore, contentStore } = engine.ports;

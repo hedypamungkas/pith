@@ -5,7 +5,7 @@ Thanks for considering a contribution. Pith is an open-source web-for-LLMs engin
 ## Quick rules (enforced in CI)
 
 - **No infrastructure on import.** Code under `packages/core/src/**` must not import `pg`, `ioredis`, `bullmq`, `minio`, `kafkajs`, or anything that constructs an infra client at load time. The `test:smoke` gate and the `import-x/no-restricted-paths` and `no-restricted-imports` lint rules enforce this. Host concerns go behind a port (see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)).
-- **Test-first.** New core modules land with their unit test. The 5-project Vitest matrix must stay green, **key-free**, on every PR.
+- **Test-first.** New core modules land with their unit test. The 6-project Vitest matrix must stay green, **key-free**, on every PR.
 - **No secrets, no real crawled HTML.** Scrub fixtures for PII and use synthetic HTML. This repo has a fresh git history precisely so no `.env` or production body ever enters the log — keep it that way. `gitleaks` runs on every push/PR.
 
 ## Development
@@ -17,22 +17,23 @@ git clone … && cd pith
 npm install                 # workspaces install
 npm run typecheck
 npm run lint
-npm test                    # all 5 projects, green key-free
+npm test                    # all 6 projects, green key-free
 ```
 
 ### The test matrix
 
-`npm test` runs all five projects. They're split so the gate can stay key-free and hermetic on PRs:
+`npm test` runs all six projects. They're split so the gate can stay key-free and hermetic on PRs:
 
 | Project | What | When |
 |---|---|---|
 | `unit` | pure-function tests, no network | every PR |
 | `smoke` | the "no infra on import" invariant | every PR |
 | `integration-real` | real loopback fetch/crawl/HTTP/MCP, still key-free | every PR |
+| `browser` | tests that start Chromium (`npx playwright install chromium`); run last, one file at a time | every PR |
 | `integration-nock` | HTTP-mocked adapter variants | every PR |
 | `accuracy` | the extraction pipeline fed stored model responses, including bad ones that must be caught | every PR + nightly |
 
-Run one: `npm run test:unit` / `test:smoke` / `test:integration:real` / `test:integration:nock` / `test:accuracy`.
+Run one: `npm run test:unit` / `test:smoke` / `test:integration:real` (includes `browser`) / `test:integration:nock` / `test:accuracy`.
 
 ## Adding a fixture
 

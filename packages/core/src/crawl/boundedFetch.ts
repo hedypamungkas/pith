@@ -1,24 +1,27 @@
-import { assertAllowedScheme, assertPublicHost } from "../fetch/ssrfGuard.js";
+import { guardedFetch } from "../fetch/guardedFetch.js";
 import { USER_AGENT } from "../fetch/userAgent.js";
 
 const TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 5;
 
 /**
- * GET a crawl support file (robots.txt, sitemap). Every hop passes the SSRF
- * guard, and at most `maxBytes` of the decoded body are kept; the rest is not
- * downloaded. Returns null on any failure, because these files are optional.
+ * GET a crawl support file, such as a sitemap. Every hop goes through
+ * guardedFetch, and at most `maxBytes` of the decoded body are kept; the rest is
+ * not downloaded. With `onlyHost`, a redirect to another host is not followed.
+ * Returns null on any failure, because these files are optional.
  */
-export async function fetchBounded(url: string, maxBytes: number): Promise<Buffer | null> {
+export async function fetchBounded(
+  url: string,
+  maxBytes: number,
+  onlyHost?: string,
+): Promise<{ body: Buffer; finalUrl: string } | null> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     let current = new URL(url);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      assertAllowedScheme(current);
-      await assertPublicHost(current.hostname);
-      const response = await fetch(current, {
+      if (onlyHost && current.host !== onlyHost) return null;
+      const response = await guardedFetch(current, {
         signal,
-        redirect: "manual",
         headers: { "User-Agent": USER_AGENT },
       });
       const location = response.headers.get("location");
@@ -39,7 +42,7 @@ export async function fetchBounded(url: string, maxBytes: number): Promise<Buffe
         size += chunk.length;
         if (size >= maxBytes) break;
       }
-      return Buffer.concat(chunks).subarray(0, maxBytes);
+      return { body: Buffer.concat(chunks).subarray(0, maxBytes), finalUrl: current.href };
     }
     return null;
   } catch {

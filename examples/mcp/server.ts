@@ -15,10 +15,13 @@ import { createEngine } from "@use-pith/core";
 import { buildMcpServer } from "@use-pith/core/mcp";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
+const engine = createEngine();
 const server = await buildMcpServer({
   // Pass extractionBackend / searchBackend here if you want extract/search tools
   // to do real work — by default they surface a notConfigured error.
-  engine: createEngine(),
+  engine,
 });
 
 await server.connect(new StdioServerTransport());
+// The client hung up: close the headless browser so this process can exit.
+process.stdin.once("end", () => void engine.close());

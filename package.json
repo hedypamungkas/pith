@@ -1,6 +1,6 @@
 {
   "name": "pith",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Pith — the essential web, for agents. OSS engine for clean, LLM-ready web content (scrape, crawl, extract, search, MCP).",
@@ -20,7 +20,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit --project unit-pglite",
     "test:smoke": "vitest run --project smoke",
-    "test:integration:real": "vitest run --project integration-real",
+    "test:integration:real": "vitest run --project integration-real --project browser",
     "test:integration:nock": "vitest run --project integration-nock",
     "test:accuracy": "vitest run --project accuracy",
     "benchmark:live": "PITH_LIVE_BENCHMARK=1 vitest run --project live",

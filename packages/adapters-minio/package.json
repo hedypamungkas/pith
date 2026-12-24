@@ -30,7 +30,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {
-    "@use-pith/core": "^0.1.0",
+    "@use-pith/core": "^0.2.0",
     "@use-pith/adapters-pg": "^0.1.0"
   },
   "peerDependenciesMeta": {

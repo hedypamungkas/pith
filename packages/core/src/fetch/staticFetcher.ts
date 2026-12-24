@@ -1,8 +1,12 @@
-import { assertAllowedScheme, assertPublicHost } from "./ssrfGuard.js";
+import { guardedFetch } from "./guardedFetch.js";
+import { readTextCapped } from "./readCapped.js";
 import { USER_AGENT } from "./userAgent.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 5;
+
+/** Largest page either fetch tier accepts, measured after decompression. */
+export const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 
 export interface StaticFetchResult {
   url: string;
@@ -13,13 +17,40 @@ export interface StaticFetchResult {
 }
 
 export class StaticFetchError extends Error {
+  /** The HTTP status, when the page answered with an error. */
+  readonly status?: number;
+  /** That response's `Retry-After` header, as sent: seconds or an HTTP date. */
+  readonly retryAfter?: string;
+
   constructor(
     message: string,
     public readonly url: string,
     public readonly cause?: unknown,
+    response: { status?: number; retryAfter?: string | null } = {},
   ) {
     super(message);
     this.name = "StaticFetchError";
+    this.status = response.status;
+    this.retryAfter = response.retryAfter ?? undefined;
+  }
+}
+
+/** The page exceeded the configured `maxResponseBytes`. */
+export class ResponseTooLargeError extends StaticFetchError {
+  constructor(
+    url: string,
+    public readonly maxBytes: number,
+  ) {
+    super(`Response from ${url} exceeds the ${maxBytes}-byte limit (maxResponseBytes)`, url);
+    this.name = "ResponseTooLargeError";
+  }
+}
+
+/** Rejects a limit that would silently disable the check (NaN compares false).
+ * `Infinity` is accepted as an explicit opt-out. */
+export function assertValidMaxResponseBytes(maxBytes: number): void {
+  if (!(maxBytes > 0)) {
+    throw new RangeError(`maxResponseBytes must be a positive number, got ${maxBytes}`);
   }
 }
 
@@ -32,24 +63,21 @@ async function drain(response: Response): Promise<void> {
   }
 }
 
-async function validateDestination(url: URL): Promise<void> {
-  assertAllowedScheme(url);
-  await assertPublicHost(url.hostname);
-}
-
 /**
  * Tier 1 of the fetch escalation: a plain HTTP GET, no JS execution. Handles
  * the majority of the static web at a fraction of the cost of a headless browser.
  *
  * Redirects are followed manually (not via fetch's `redirect: "follow"`) so
- * every hop's destination is re-validated against the SSRF guard — the final
- * destination of a redirect chain can differ from the URL a caller originally
- * supplied.
+ * every hop goes through guardedFetch, which validates the destination and
+ * connects only to the address it validated — the final destination of a
+ * redirect chain can differ from the URL a caller originally supplied.
  */
 export async function fetchStatic(
   url: string,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  maxResponseBytes: number = DEFAULT_MAX_RESPONSE_BYTES,
 ): Promise<StaticFetchResult> {
+  assertValidMaxResponseBytes(maxResponseBytes);
   let currentUrl: URL;
   try {
     currentUrl = new URL(url);
@@ -62,11 +90,8 @@ export async function fetchStatic(
 
   try {
     for (let redirectCount = 0; ; redirectCount++) {
-      await validateDestination(currentUrl);
-
-      const response = await fetch(currentUrl, {
+      const response = await guardedFetch(currentUrl, {
         signal: controller.signal,
-        redirect: "manual",
         headers: {
           "User-Agent": USER_AGENT,
           Accept: "text/html,application/xhtml+xml",
@@ -97,6 +122,8 @@ export async function fetchStatic(
         throw new StaticFetchError(
           `Static fetch failed with status ${response.status}`,
           url,
+          undefined,
+          { status: response.status, retryAfter: response.headers.get("retry-after") },
         );
       }
 
@@ -109,7 +136,13 @@ export async function fetchStatic(
         );
       }
 
-      const html = await response.text();
+      // Content-Length only allows an early refusal; readTextCapped enforces the limit.
+      if (Number(response.headers.get("content-length")) > maxResponseBytes) {
+        await drain(response);
+        throw new ResponseTooLargeError(url, maxResponseBytes);
+      }
+      const { text: html, truncated } = await readTextCapped(response, maxResponseBytes);
+      if (truncated) throw new ResponseTooLargeError(url, maxResponseBytes);
       return {
         url,
         finalUrl: response.url || currentUrl.toString(),

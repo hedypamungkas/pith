@@ -66,9 +66,8 @@ closed-beta scope, not for review readiness.
   Delays above 10 seconds are cut to 10, so one site cannot hold a crawl up
   for hours. `ignoreRobotsTxt` turns it off for a crawl, and a custom
   `robotsResolver` without `crawlDelayMs` turns it off for the engine. Single
-  scrapes are not delayed. The hint is
-  read by `src/crawl/robotsHints.ts`, which fetches robots.txt separately from
-  the resolver, through the same SSRF guard and with a 512 KiB limit.
+  scrapes are not delayed. The delay and the sitemap list come from the same
+  fetched robots.txt as the rules.
 - **Per-host limit**: at most 4 crawl pages of one host are requested at once
   per engine (`maxCrawlPagesPerHost`), whatever the queue's concurrency is.
   Engines in different processes do not coordinate.

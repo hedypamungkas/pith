@@ -1,5 +1,5 @@
-import { fetchStatic, StaticFetchError } from "../fetch/staticFetcher.js";
-import { fetchHeadless } from "../fetch/headlessFetcher.js";
+import { fetchStatic, ResponseTooLargeError, StaticFetchError } from "../fetch/staticFetcher.js";
+import { BrowserUnavailableError, fetchHeadless } from "../fetch/headlessFetcher.js";
 import { htmlToMarkdown, type ExtractedContent } from "../content/htmlToMarkdown.js";
 import {
   canAffordTier,
@@ -31,8 +31,12 @@ export class ScrapeAllTiersFailedError extends Error {
     /** True when every tier failed for a reason that may pass: a timeout, a
      *  connection error, or a 429, 502, 503 or 504 response. */
     public readonly retryable: boolean = false,
+    detail?: string,
+    /** The failure behind this one. A StaticFetchError has the page's HTTP `status`
+     *  and `retryAfter`, when it sent them. */
+    cause?: unknown,
   ) {
-    super(`Failed to scrape ${url} on every available tier`);
+    super(`Failed to scrape ${url} on every available tier${detail ? `: ${detail}` : ""}`, { cause });
     this.name = "ScrapeAllTiersFailedError";
   }
 }
@@ -52,6 +56,9 @@ export interface ScrapeUrlResult {
   attempts: ScrapeAttempt[];
   /** Present only when a budget was supplied via ScrapeUrlOptions. */
   budgetDegradation?: FetchBudgetOutcome;
+  /** Present when the result may be incomplete, e.g. the page looked
+   * JS-rendered but no headless browser was available to render it. */
+  warnings?: string[];
 }
 
 export interface ScrapeUrlOptions {
@@ -78,6 +85,8 @@ export interface ScrapeUrlDeps {
   /** Robots.txt resolver. Defaults to allow-all (zero-network) — pass
    * createRobotsResolver() for real spec-compliant checks. */
   robotsResolver?: RobotsResolver;
+  /** Largest page to accept, in decoded bytes. Defaults to DEFAULT_MAX_RESPONSE_BYTES. */
+  maxResponseBytes?: number;
 }
 
 const ALLOW_ALL_ROBOTS: RobotsResolver = { isAllowed: () => true };
@@ -110,8 +119,15 @@ function toScrapeResult(
   };
 }
 
-async function tryStatic(url: string): Promise<TierOutcome> {
-  const fetchResult = await fetchStatic(url);
+/** Headless failures the caller can act on; others are just a failed attempt. */
+function explainHeadlessFailure(err: StaticFetchError): string | undefined {
+  return err instanceof BrowserUnavailableError || err instanceof ResponseTooLargeError
+    ? err.message
+    : undefined;
+}
+
+async function tryStatic(url: string, maxResponseBytes?: number): Promise<TierOutcome> {
+  const fetchResult = await fetchStatic(url, undefined, maxResponseBytes);
   const extracted = htmlToMarkdown(fetchResult.html, fetchResult.finalUrl);
   return {
     extracted,
@@ -122,8 +138,12 @@ async function tryStatic(url: string): Promise<TierOutcome> {
   };
 }
 
-async function tryHeadless(url: string, storageState?: StorageState): Promise<TierOutcome> {
-  const fetchResult = await fetchHeadless(url, undefined, storageState);
+async function tryHeadless(
+  url: string,
+  storageState?: StorageState,
+  maxResponseBytes?: number,
+): Promise<TierOutcome> {
+  const fetchResult = await fetchHeadless(url, undefined, storageState, maxResponseBytes);
   const extracted = htmlToMarkdown(fetchResult.html, fetchResult.finalUrl);
   return {
     extracted,
@@ -161,6 +181,7 @@ export async function scrapeUrlCore(
 ): Promise<ScrapeUrlResult> {
   const centsForTier = deps.centsForTier ?? defaultCentsForTier;
   const robotsResolver = deps.robotsResolver ?? ALLOW_ALL_ROBOTS;
+  const { maxResponseBytes } = deps;
   const { budget, storageState, skipRobotsCheck } = options;
 
   // One check per top-level URL, before either tier.
@@ -173,15 +194,20 @@ export async function scrapeUrlCore(
   if (storageState) {
     let headlessOutcome: TierOutcome | null = null;
     let retryable = false;
+    let failure: StaticFetchError | undefined;
     try {
-      headlessOutcome = await tryHeadless(url, storageState);
+      headlessOutcome = await tryHeadless(url, storageState, maxResponseBytes);
       attempts.push({ tier: "headless", success: true });
     } catch (err) {
       attempts.push({ tier: "headless", success: false });
       if (!(err instanceof StaticFetchError)) throw err;
       retryable = isTransientFetchError(err);
+      failure = err;
     }
-    if (headlessOutcome === null) throw new ScrapeAllTiersFailedError(url, attempts, retryable);
+    if (headlessOutcome === null) {
+      const detail = failure && explainHeadlessFailure(failure);
+      throw new ScrapeAllTiersFailedError(url, attempts, retryable, detail, failure);
+    }
     return toScrapeResult(headlessOutcome, "headless", attempts);
   }
 
@@ -194,14 +220,20 @@ export async function scrapeUrlCore(
 
   let retryable = true; // until a tier fails for a lasting reason
   let staticOutcome: TierOutcome | null = null;
+  let staticFailure: StaticFetchError | undefined;
   try {
-    staticOutcome = await tryStatic(url);
+    staticOutcome = await tryStatic(url, maxResponseBytes);
     attempts.push({ tier: "static", success: true });
     spentCents += centsForTier("static");
   } catch (err) {
     attempts.push({ tier: "static", success: false });
     if (!(err instanceof StaticFetchError)) throw err;
+    // Rendering the same oversized page would only cost more.
+    if (err instanceof ResponseTooLargeError) {
+      throw new ScrapeAllTiersFailedError(url, attempts, false, err.message, err);
+    }
     retryable &&= isTransientFetchError(err);
+    staticFailure = err;
   }
 
   const staticIsThin =
@@ -209,6 +241,7 @@ export async function scrapeUrlCore(
   const qualityWantsEscalation = staticOutcome === null || staticIsThin;
 
   let escalationSkippedForBudget: { tier: Tier } | null = null;
+  let headlessFailure: string | undefined;
 
   if (qualityWantsEscalation) {
     const hasFallback = staticOutcome !== null;
@@ -217,13 +250,15 @@ export async function scrapeUrlCore(
     } else {
       let headlessOutcome: TierOutcome | null = null;
       try {
-        headlessOutcome = await tryHeadless(url);
+        headlessOutcome = await tryHeadless(url, undefined, maxResponseBytes);
         attempts.push({ tier: "headless", success: true });
         spentCents += centsForTier("headless");
       } catch (err) {
         attempts.push({ tier: "headless", success: false });
         if (!(err instanceof StaticFetchError)) throw err;
-        retryable &&= isTransientFetchError(err);
+        headlessFailure = explainHeadlessFailure(err);
+        // Without a browser, the static failure alone decides whether to try again.
+        if (!(err instanceof BrowserUnavailableError)) retryable &&= isTransientFetchError(err);
       }
 
       const headlessIsBetter =
@@ -241,7 +276,10 @@ export async function scrapeUrlCore(
   }
 
   if (staticOutcome === null) {
-    throw new ScrapeAllTiersFailedError(url, attempts, retryable);
+    // Only the status is safe to repeat: other messages can name internal addresses.
+    const status = staticFailure?.status;
+    const detail = [status && `status ${status}`, headlessFailure].filter(Boolean).join(". ");
+    throw new ScrapeAllTiersFailedError(url, attempts, retryable, detail, staticFailure);
   }
 
   const budgetDegradation = budget
@@ -253,5 +291,11 @@ export async function scrapeUrlCore(
         centsForTier,
       )
     : undefined;
-  return toScrapeResult(staticOutcome, "static", attempts, budgetDegradation);
+  const result = toScrapeResult(staticOutcome, "static", attempts, budgetDegradation);
+  if (headlessFailure) {
+    result.warnings = [
+      `Very little text was found; the page may need JavaScript. ${headlessFailure}`,
+    ];
+  }
+  return result;
 }

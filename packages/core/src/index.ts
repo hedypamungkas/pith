@@ -122,12 +122,15 @@ export {
 export {
   fetchStatic,
   StaticFetchError,
+  ResponseTooLargeError,
+  DEFAULT_MAX_RESPONSE_BYTES,
   type StaticFetchResult,
 } from "./fetch/staticFetcher.js";
 export {
   launchBrowser,
   closeBrowser,
   fetchHeadless,
+  BrowserUnavailableError,
   type HeadlessFetchResult,
 } from "./fetch/headlessFetcher.js";
 export { USER_AGENT, ROBOTS_USER_AGENT_TOKEN } from "./fetch/userAgent.js";
@@ -136,12 +139,6 @@ export {
   RobotsDisallowedError,
   type RobotsResolverOptions,
 } from "./fetch/robotsGuard.js";
-
-export {
-  createRobotsHints,
-  type RobotsHints,
-  type RobotsHintsOptions,
-} from "./crawl/robotsHints.js";
 
 // --- extract layer ---
 export {

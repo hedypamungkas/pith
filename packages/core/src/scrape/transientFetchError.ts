@@ -1,7 +1,6 @@
 import type { StaticFetchError } from "../fetch/staticFetcher.js";
 
-// The fetchers report an HTTP status only in their message, so it is read from there.
-const TRANSIENT_STATUS = /^(?:Static|Headless) fetch failed with status (?:429|502|503|504)$/;
+const TRANSIENT_STATUSES = new Set([429, 502, 503, 504]);
 
 const TRANSIENT_CODES = new Set([
   "ECONNREFUSED",
@@ -25,12 +24,13 @@ const TRANSIENT_BROWSER_ERROR =
  * unsupported content must not be requested again.
  */
 export function isTransientFetchError(err: StaticFetchError): boolean {
-  if (TRANSIENT_STATUS.test(err.message)) return true;
+  if (err.status !== undefined) return TRANSIENT_STATUSES.has(err.status);
   const { cause } = err;
   if (!(cause instanceof Error)) return false;
   // AbortError: the static fetcher aborts only on its timeout. TimeoutError: Playwright.
   if (cause.name === "AbortError" || cause.name === "TimeoutError") return true;
-  const code = (cause.cause as { code?: unknown } | undefined)?.code;
+  // guardedFetch reports the socket error itself; global fetch wraps it in another one.
+  const { code } = ("code" in cause ? cause : (cause.cause ?? {})) as { code?: unknown };
   if (typeof code === "string" && TRANSIENT_CODES.has(code)) return true;
   return TRANSIENT_BROWSER_ERROR.test(cause.message);
 }

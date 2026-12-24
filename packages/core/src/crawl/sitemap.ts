@@ -49,6 +49,13 @@ export function* sitemapLocations(xml: string): Generator<string> {
   }
 }
 
+interface SitemapFile {
+  url: string;
+  nesting: number;
+  /** The host of the index that listed this file. */
+  indexHost?: string;
+}
+
 /** The host with its port, or null when `url` is not a full URL. */
 const hostOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).host : null);
 
@@ -58,7 +65,8 @@ const hostOf = (url: string): string | null => (URL.canParse(url) ? new URL(url)
  * pages. Missing or broken sitemaps give an empty list; this never rejects.
  *
  * `sitemaps` may be on any host, because a site's robots.txt can point to a sitemap
- * elsewhere. A file listed in an index must be on the same host as that index.
+ * elsewhere. A file listed in an index must be on the same host as that index, also
+ * after redirects.
  *
  * `accept` returns the normalized URL of a page that is in the crawl's bounds, or
  * null for one that is not.
@@ -68,21 +76,23 @@ export async function collectSitemapUrls(
   limit: number,
   accept: (url: string) => string | null,
 ): Promise<string[]> {
-  const files = [...new Set(sitemaps)].map((url) => ({ url, nesting: 0 }));
+  const files = [...new Set(sitemaps)].map((url): SitemapFile => ({ url, nesting: 0 }));
   const pages = new Set<string>();
   for (let i = 0; i < Math.min(files.length, MAX_FILES) && pages.size < limit; i++) {
     const file = files[i]!;
-    let body = await fetchBounded(file.url, MAX_BYTES_PER_FILE);
-    if (!body) continue;
+    const fetched = await fetchBounded(file.url, MAX_BYTES_PER_FILE, file.indexHost);
+    if (!fetched) continue;
+    const { host } = new URL(fetched.finalUrl);
+    let { body } = fetched;
     if (body[0] === 0x1f && body[1] === 0x8b) body = await gunzipBounded(body);
     const xml = body.toString("utf8");
     const isIndex = xml.includes("<sitemapindex");
     for (const location of sitemapLocations(xml)) {
       if (isIndex) {
         if (file.nesting >= MAX_NESTING || files.length >= MAX_FILES) break;
-        if (hostOf(location) !== hostOf(file.url)) continue;
+        if (hostOf(location) !== host) continue;
         if (!files.some((known) => known.url === location)) {
-          files.push({ url: location, nesting: file.nesting + 1 });
+          files.push({ url: location, nesting: file.nesting + 1, indexHost: host });
         }
       } else {
         const url = accept(location);

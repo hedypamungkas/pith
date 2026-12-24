@@ -7,12 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+This release publishes `@use-pith/core` only. The adapter packages (`adapters-pg`,
+`adapters-minio`, `adapters-bullmq`) are not on npm yet; entries about them describe the
+source in this repository.
+
+### Security
+
+- **SSRF:** the check that keeps Pith away from internal addresses could be bypassed, through
+  browser redirects, WebSocket, WebRTC and DNS rebinding. Affects 0.1.0 to 0.1.2. See
+  GHSA-25xg-jp6j-5c3g.
+- **Resource limits:** requests, schemas and page sizes had no limits, so they could exhaust
+  memory or block the process. Affects 0.1.0 to 0.1.2. See GHSA-xwqg-772r-9rj4.
+
 ### Added
 
 - **`@use-pith/adapters-bullmq`** — a BullMQ/Redis-backed `JobQueue` adapter
   (`BullMqJobQueue` producer + `runWorkers` worker host), completing the
   CorePorts adapter set (pg / minio / bullmq). It reuses the same processor
   factories as the in-process engine. It is not on npm yet.
+- `@use-pith/core`: `createEngine({ maxResponseBytes })` limits page size in both fetch
+  tiers, counted after decompression. The default is 10 MiB; larger pages now fail with
+  a clear error. At most 512 KiB of a `robots.txt` file is read, and
+  `createRobotsResolver()` caches at most 500 origins (`maxCacheEntries`).
 - `@use-pith/core`: the `JobQueue` port is now the real scrape / crawl-page /
   extract work seam — `ports.queue` routes all three job types with typed
   `addScrape` / `addCrawlPage` / `addExtract` and a batched, concurrency-aware
@@ -34,7 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tried 3 times with exponential backoff. Configure with `attempts` and `backoffMs`.
 - `@use-pith/core`: crawls can also start from a site's sitemaps with `sitemap: true` (SDK,
   HTTP and MCP). It uses the sitemaps listed in robots.txt, or `/sitemap.xml`. It
-  follows sitemap indexes at most 2 levels deep, on the same host only. Off by default.
+  follows sitemap indexes at most 2 levels deep, on the same host only, also after
+  redirects. Off by default.
 - `@use-pith/core`: crawls retry a page that fails for a temporary reason (a timeout, a
   connection error, or a 429, 502, 503 or 504 response) up to 2 times, after about 1 s and
   2 s. Change it with `createEngine({ maxCrawlPageAttempts })`; 1 turns it off. The new
@@ -47,9 +66,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   docs already claimed. Pass `robotsOverrideLog` to `createEngine()`; `PgRobotsOverrideLog`
   writes to the new `robots_overrides` table, which `runMigrations()` creates. Nothing is
   recorded by default.
+- `@use-pith/core`: `StaticFetchError` has `status` and `retryAfter` when the page answered
+  with an error. `ScrapeAllTiersFailedError` has the error behind it as `cause`, and without a
+  browser its `retryable` follows the static fetch alone.
 
 ### Changed
 
+- `@use-pith/core/mcp`: at most 10 crawls run at once; the `crawl` tool refuses more with an
+  error. Change it with `buildMcpServer({ maxConcurrentCrawls })`. HTTP and MCP servers on
+  the same engine share one count.
+- `@use-pith/core`: HTTP and MCP requests now have size limits: 100 patterns per crawl list,
+  500 characters per pattern and 1,000 `{a,b}` alternatives per list; 50,000 characters of
+  JSON for an extraction schema; 8,192 characters for a URL; 2,000 for a search query.
+  Requests over a limit get a 400 reply. Error text is cut at 2,000 characters.
+- `@use-pith/core`: compiling an extraction schema, and checking a result against it, stop
+  after 1 second each. Schemas no longer share state, so an `$id` can be used again. Schemas
+  or formats added to the exported `ajv` instance no longer apply to extraction.
 - **Breaking (`@use-pith/core/handlers`):** pith now uses zod 4, so the exported request
   schemas are zod 4 schemas. If you extend them or combine them with your own schemas, move
   those to zod 4 as well (`npm install zod@^4.6.7`, then follow https://zod.dev/v4/changelog);
@@ -108,6 +140,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@use-pith/core`: HTTP and MCP errors from scrape, extract and search no longer repeat raw
   internal or backend messages. Use `code` over HTTP, and `onError` to log the details.
 - `@use-pith/core/http`: a URL that robots.txt disallows now gives 403 instead of 502.
+- `@use-pith/core`: the headless browser now launches on first use; calling
+  `launchBrowser()` first is optional. Without a usable browser, a page with very little
+  text returns its static result plus a `warnings` entry instead of throwing.
+- `@use-pith/core`: **the `Engine` interface now requires `close()`.** Call
+  `await engine.close()` when you are done, because an open headless browser keeps the
+  Node process running. Custom `Engine` implementations and test doubles must add it.
+- `@use-pith/core`: page, `robots.txt` and headless browser requests now share one
+  egress path. The headless browser no longer uses the system proxy settings, so a host
+  that can only reach the internet through a proxy cannot use the headless tier.
 
 ### Fixed
 
@@ -200,7 +241,8 @@ by default.
   requirement, ESLint + Prettier + tsup build, and the CI/gitleaks/release
   workflows under `.github/`.
 
-[Unreleased]: https://github.com/hedypamungkas/pith/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/hedypamungkas/pith/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hedypamungkas/pith/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/hedypamungkas/pith/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hedypamungkas/pith/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hedypamungkas/pith/releases/tag/v0.1.0

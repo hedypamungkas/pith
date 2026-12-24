@@ -1,5 +1,5 @@
 import { promises as dns } from "node:dns";
-import { isIPv4, isIPv6 } from "node:net";
+import { BlockList, isIPv4, isIPv6 } from "node:net";
 
 export class BlockedHostError extends Error {
   constructor(host: string, reason: string) {
@@ -42,16 +42,22 @@ function isBlockedIpv4(ip: string): boolean {
   return BLOCKED_IPV4_RANGES.some(([base, bits]) => inIpv4Range(ip, base, bits));
 }
 
+// Allow-list, not block-list: only global unicast (2000::/3) is ever public, so
+// loopback, unique-local, link-local, multicast, NAT64 and IPv4-compatible
+// addresses all fail closed. The special-purpose ranges inside 2000::/3 that
+// embed or tunnel to other addresses are carved back out.
+const GLOBAL_UNICAST_IPV6 = new BlockList();
+GLOBAL_UNICAST_IPV6.addSubnet("2000::", 3, "ipv6");
+const NON_PUBLIC_IPV6 = new BlockList();
+NON_PUBLIC_IPV6.addSubnet("2001::", 23, "ipv6"); // IETF protocol assignments, incl. Teredo
+NON_PUBLIC_IPV6.addSubnet("2001:db8::", 32, "ipv6"); // documentation
+NON_PUBLIC_IPV6.addSubnet("2002::", 16, "ipv6"); // 6to4 (embeds an IPv4 address)
+
 function isBlockedIpv6(ip: string): boolean {
-  const normalized = ip.toLowerCase();
-  if (normalized === "::1" || normalized === "::") return true; // loopback / unspecified
-  if (normalized.startsWith("fe8") || normalized.startsWith("fe9")) return true; // fe80::/10 (partial check)
-  if (normalized.startsWith("fea") || normalized.startsWith("feb")) return true;
-  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true; // fc00::/7 unique-local
   // IPv4-mapped IPv6 (::ffff:a.b.c.d) — unwrap and check the embedded address.
-  const mapped = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  const mapped = ip.toLowerCase().match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
   if (mapped) return isBlockedIpv4(mapped[1] as string);
-  return false;
+  return !GLOBAL_UNICAST_IPV6.check(ip, "ipv6") || NON_PUBLIC_IPV6.check(ip, "ipv6");
 }
 
 function isBlockedIp(ip: string): boolean {
@@ -60,23 +66,36 @@ function isBlockedIp(ip: string): boolean {
   return true; // unrecognized format — fail closed
 }
 
-/**
- * Resolves `hostname` and throws BlockedHostError if any resolved address is
- * private/loopback/link-local. Call this for the initial URL and again for
- * every redirect hop — the destination can change after the first check.
- */
-export async function assertPublicHost(hostname: string): Promise<void> {
-  let addresses: { address: string }[];
+export interface ResolvedAddress {
+  address: string;
+  family: number;
+}
+
+/** Resolves `hostname` to every address it currently has. Does NOT validate them. */
+export async function resolveHost(hostname: string): Promise<ResolvedAddress[]> {
   try {
-    addresses = await dns.lookup(hostname, { all: true });
+    return await dns.lookup(hostname, { all: true });
   } catch (err) {
     throw new BlockedHostError(
       hostname,
       `DNS resolution failed: ${(err as Error).message}`,
     );
   }
+}
 
-  for (const { address } of addresses) {
+/**
+ * Throws BlockedHostError if any address of `hostname` is non-public.
+ *
+ * Without `addresses` this resolves the name itself, which is only a pre-check:
+ * a later connection resolves again and may get a different answer. Code that
+ * opens a connection must resolve once, pass those `addresses` here, and connect
+ * to exactly them — see `resolvePublicAddresses` in pinnedEgress.ts.
+ */
+export async function assertPublicHost(
+  hostname: string,
+  addresses?: ResolvedAddress[],
+): Promise<void> {
+  for (const { address } of addresses ?? (await resolveHost(hostname))) {
     if (isBlockedIp(address)) {
       throw new BlockedHostError(
         hostname,

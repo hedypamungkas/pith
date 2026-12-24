@@ -8,11 +8,11 @@ import {
   handleCrawlRequest,
   handleGetCrawlStatus,
   handleGetCrawlResults,
-  CrawlSlots,
   type HandlerResult,
 } from "../handlers/index.js";
+import { crawlSlotsFor } from "../handlers/crawl.js";
 
-export const DEFAULT_MAX_CONCURRENT_CRAWLS = 10;
+export { DEFAULT_MAX_CONCURRENT_CRAWLS } from "../handlers/crawl.js";
 
 /** Decides whether a request's token is valid. */
 export type TokenVerifier = (token: string) => boolean | Promise<boolean>;
@@ -25,9 +25,9 @@ export interface HttpServerOptions {
    *  default). An empty or undefined value throws, so an unset environment
    *  variable cannot leave the server open. */
   auth?: string | TokenVerifier;
-  /** How many crawls started through this server may run at once; more are
-   *  refused with 429. Default {@link DEFAULT_MAX_CONCURRENT_CRAWLS}. Pass
-   *  `Infinity` for no limit. */
+  /** How many crawls may run at once; more are refused with 429. Crawls started by
+   *  an MCP server on the same engine count too. Default {@link DEFAULT_MAX_CONCURRENT_CRAWLS}.
+   *  Pass `Infinity` for no limit. */
   maxConcurrentCrawls?: number;
   /** Called with the original error when a reply hides its details, so you can log
    *  it. `requestId` matches the reply, on the routes that return one. Storage errors
@@ -80,9 +80,7 @@ export async function createServer(
 ): Promise<FastifyInstance> {
   const { engine } = options;
   const verify = "auth" in options ? tokenVerifier(options.auth) : undefined;
-  const crawlSlots = new CrawlSlots(
-    options.maxConcurrentCrawls ?? DEFAULT_MAX_CONCURRENT_CRAWLS,
-  );
+  const crawlSlots = crawlSlotsFor(engine, options.maxConcurrentCrawls);
   const Fastify = (await import("fastify")).default;
   const app: FastifyInstance = Fastify({ logger: false });
 

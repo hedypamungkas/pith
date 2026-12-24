@@ -20,13 +20,13 @@ npm install @use-pith/core
 # optional peers, installed only if you use that face:
 npm install fastify               # for @use-pith/core/http
 npm install @modelcontextprotocol/sdk                     # for @use-pith/core/mcp
-npm install playwright            # for the headless fetch tier
+npm install playwright && npx playwright install chromium  # for the headless fetch tier
 ```
 
 ## Quickstart (SDK, zero env)
 
 ```ts
-import { createEngine } from "@use-pith/core";
+import { createEngine, createExtractionBackend } from "@use-pith/core";
 
 const pith = createEngine();          // in-memory defaults — no keys, no containers
 
@@ -51,9 +51,11 @@ const { data, confidence, citations, flaggedFields } = await backend.extract(
   "https://example.com",
   { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
 );
+
+await pith.close();                   // closes the headless browser, if one was used
 ```
 
-`createEngine()` with no arguments works immediately. `extract` and `search` throw `NotConfiguredError` until you pass a backend — Pith never assumes a billable provider.
+`createEngine()` with no arguments works immediately. The headless browser launches on first use; without Playwright, a page that seems to need JavaScript returns its static content plus a `warnings` entry. `extract` and `search` throw `NotConfiguredError` until you pass a backend — Pith never assumes a billable provider.
 
 ## The three faces
 
@@ -107,9 +109,14 @@ Everything is optional. Pith ships no default billable endpoint.
 | `EXTRACTION_BASE_URL` | extract | OpenAI-compatible endpoint. The live benchmark defaults to `https://api.openai.com/v1`. |
 | `EXTRACTION_MODEL` | extract | e.g. `gpt-4o-mini`. |
 | `BRAVE_API_KEY` | search | Required to enable the Brave search backend. |
+| `maxResponseBytes` (`createEngine` option) | scrape / crawl / extract | Largest page accepted, after decompression. Default 10 MiB; larger pages fail. |
 | `freshnessTier` (per-request) | scrape | Opt into stale-while-revalidate caching (`"news"` / `"standard"`); see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md). |
 
 See [`.env.example`](./.env.example) for the full list (zero required).
+
+### Network access
+
+The static and headless tiers connect directly to the sites they fetch. System proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, OS proxy configuration) are ignored, so the host needs direct outbound access. HTTPS certificates are verified as usual.
 
 ## Why Pith
 
@@ -118,7 +125,7 @@ See [`.env.example`](./.env.example) for the full list (zero required).
 - **Tier escalation** — static fetch first, headless only when the result is thin or the static fetch fails; a budget ceiling can decline an escalation that has a cheaper fallback.
 - **Deterministic request inspection / replay** — every request is snapshot-able and replayable.
 - **Opt-in freshness** — stale-while-revalidate scrape cache with a monotonically-tightening tier model.
-- **Test-first quality gate** — a 5-project Vitest matrix (unit / smoke / integration-real / integration-nock / accuracy) stays green key-free on every PR; the `accuracy` project replays stored model responses, good and bad, through the real extraction pipeline. It tests the pipeline, not a live model; the 20-fixture live benchmark (`npm run benchmark:live`) is manual and opt-in.
+- **Test-first quality gate** — a 6-project Vitest matrix (unit / smoke / integration-real / browser / integration-nock / accuracy) stays green key-free on every PR; the `accuracy` project replays stored model responses, good and bad, through the real extraction pipeline. It tests the pipeline, not a live model; the 20-fixture live benchmark (`npm run benchmark:live`) is manual and opt-in.
 
 ## Architecture
 

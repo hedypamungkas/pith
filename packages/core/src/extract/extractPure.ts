@@ -36,6 +36,8 @@ export interface ExtractResult {
   flaggedFields: string[];
   model: string;
   budgetDegradation?: FetchBudgetOutcome;
+  /** Carried over from the scrape — see ScrapeUrlResult.warnings. */
+  warnings?: string[];
 }
 
 /**
@@ -77,5 +79,6 @@ export async function extractPure(
     flaggedFields,
     model: result.model,
     budgetDegradation: scraped.budgetDegradation,
+    warnings: scraped.warnings,
   };
 }
