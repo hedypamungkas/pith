@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   startTestHtmlServer,
@@ -24,9 +27,14 @@ describe("@use-pith/core/mcp", () => {
     await htmlServer.close();
   });
 
-  it("buildMcpServer returns an MCP server", async () => {
+  it("buildMcpServer reports the package version to clients", async () => {
     const server = await buildMcpServer({ engine });
-    expect(server).toBeTruthy();
+    const client = new Client({ name: "test", version: "1.0.0" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+    expect(client.getServerVersion()).toMatchObject({ name: "pith", version: pkg.version });
+    await client.close();
   });
 
   it("callTool('scrape') returns markdown via structuredContent", async () => {
