@@ -17,6 +17,7 @@ import {
 import { type CrawlSlots, crawlSlotsFor } from "../handlers/crawl.js";
 import { invalidRequestMessage } from "../handlers/requestLimits.js";
 import { clip } from "../lib/clip.js";
+import pkg from "../../package.json" with { type: "json" };
 
 export interface CostOverlay {
   /** Sum of billed cost (cents) for one request, looked up by requestId.
@@ -250,7 +251,7 @@ export async function buildMcpServer(options: McpServerOptions): Promise<Server>
   ];
 
   const server = new Server(
-    { name: "pith", version: "0.0.0" },
+    { name: "pith", version: pkg.version },
     { capabilities: { tools: {} } },
   );
   // The SDK's setRequestHandler generics instantiate excessively deep under
